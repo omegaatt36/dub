@@ -104,3 +104,42 @@ func TestRecoveryPreservesUndoInAnotherDirectory(t *testing.T) {
 	assert.Equal(t, "/other-dir", state.LastRenameDir)
 	assert.Equal(t, history, state.LastRenameHistory)
 }
+
+type dismissibleRenamer struct {
+	port.Renamer
+	status    domain.RecoveryStatus
+	statusErr error
+	dismissed bool
+}
+
+func (r *dismissibleRenamer) InspectRecovery(string) (domain.RecoveryStatus, error) {
+	return r.status, r.statusErr
+}
+
+func (r *dismissibleRenamer) DismissOrphanedJournal(string) domain.RenameResult {
+	r.dismissed = true
+	r.status = domain.RecoveryStatus{}
+	r.statusErr = nil
+	return domain.RenameResult{Success: true, Message: "Cleared orphaned rename journal"}
+}
+
+func TestDismissOrphanedJournalFlow(t *testing.T) {
+	a := newTestApp()
+	renamer := &dismissibleRenamer{
+		Renamer:   a.renamer,
+		status:    domain.RecoveryStatus{Pending: true, CanDismiss: true, Reason: "malformed rename journal"},
+		statusErr: errors.New("malformed rename journal"),
+	}
+	a.renamer = renamer
+
+	body := renderPost(t, a, "/api/scan", url.Values{"path": {"/dir"}})
+	assert.True(t, a.snapshot().state.RecoveryPending)
+	assert.Contains(t, body, `hx-post="/api/recover/dismiss"`)
+	assert.Contains(t, body, "malformed rename journal")
+
+	body = renderPost(t, a, "/api/recover/dismiss", nil)
+	assert.True(t, renamer.dismissed)
+	assert.False(t, a.snapshot().state.RecoveryPending)
+	assert.Empty(t, a.snapshot().state.Error)
+	assert.NotContains(t, body, `hx-post="/api/recover/dismiss"`)
+}

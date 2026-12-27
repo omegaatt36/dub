@@ -36,7 +36,7 @@ func TestCheckRelease(t *testing.T) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		})}
 		w := httptest.NewRecorder()
-		updateRoutes(BuildInfo{Version: tc.current}, nil, client).ServeHTTP(w, httptest.NewRequest("POST", "/api/update/check", nil))
+		updateRoutes(BuildInfo{Version: tc.current}, nil, client).ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/api/update/check", nil))
 		if w.Code != tc.code {
 			t.Fatalf("%s: got %d", tc.body, w.Code)
 		}
@@ -54,13 +54,13 @@ func TestOpenOfficialRelease(t *testing.T) {
 	handler := UpdateHandler(BuildInfo{}, func(url string) error { opened = url; return nil })
 	for _, tag := range []string{"https://example.net", "v1.0.0/../../other", "v2.0.0-rc1", "v1", ""} {
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest("POST", "/api/update/open?tag="+tag, nil))
+		handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/api/update/open?tag="+tag, nil))
 		if w.Code != 400 || opened != "" {
 			t.Fatalf("accepted %q", tag)
 		}
 	}
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest("POST", "/api/update/open?tag=v1.2.3", nil))
+	handler.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "POST", "/api/update/open?tag=v1.2.3", nil))
 	if w.Code != 204 || opened != "https://github.com/omegaatt36/dub/releases/tag/v1.2.3" {
 		t.Fatalf("opened %q", opened)
 	}

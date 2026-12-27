@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/omegaatt36/dub/internal/port"
 )
@@ -51,6 +52,7 @@ type App struct {
 	// operations orders HTTP mutations and native drops. mu protects only the
 	// published snapshot; filesystem work and rendering use a private copy.
 	operations     sync.Mutex
+	dialogOpen     atomic.Bool
 	scanCanceled   chan struct{}
 	pendingAtStart string
 	mu             sync.Mutex
@@ -97,6 +99,9 @@ func (a *App) GetHandler() http.Handler {
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
 		if mutation {
+			if r.URL.Path != "/api/names/upload" {
+				r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+			}
 			a.operations.Lock()
 			defer a.operations.Unlock()
 		}
@@ -115,6 +120,12 @@ func (a *App) OpenDirectoryDialog() (string, error) {
 		return "", errors.New("no directory picker configured")
 	}
 	return a.pickDirectory()
+}
+
+// WaitForIdle waits for any active mutation or native drop operation to finish.
+func (a *App) WaitForIdle() {
+	a.operations.Lock()
+	a.operations.Unlock() //nolint:staticcheck // SA2001: intentional barrier waiting for active mutation to finish.
 }
 
 // DropFiles applies a desktop file drop to the app state. The zone the user

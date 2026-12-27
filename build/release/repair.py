@@ -6,6 +6,19 @@ import subprocess
 from policy import check_patch, RUNTIME_MODULES
 
 
+def audit(scanner, env):
+    status = subprocess.run([scanner, "./..."], env=env, check=False).returncode
+    if status not in (0, 3):
+        return status
+    darwin_env = dict(env, GOOS="darwin", CGO_ENABLED="0")
+    darwin_status = subprocess.run([scanner, "./internal/...", "./app/..."], env=darwin_env, check=False).returncode
+    if darwin_status not in (0, 3):
+        return darwin_status
+    if status == 0 and darwin_status == 0:
+        return 0
+    return 3
+
+
 def repair(scanner, old_go, latest_go):
     mod, sums = Path("go.mod"), Path("go.sum")
     before, checksums = mod.read_text(), sums.read_text()
@@ -24,7 +37,7 @@ def repair(scanner, old_go, latest_go):
             check_patch(before, mod.read_text(), checksums, sums.read_text())
         except ValueError:
             continue
-        status = subprocess.run([scanner, "./..."], env=env, check=False).returncode
+        status = audit(scanner, env)
         if status == 0:
             check_patch(before, mod.read_text(), checksums, sums.read_text())
             return module

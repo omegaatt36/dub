@@ -79,6 +79,9 @@ jobs:
         run: |
           wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
           go install "github.com/wailsapp/wails/v3/cmd/wails3@$wails_version"
+      - if: matrix.platform == 'darwin' && matrix.arch == 'arm64'
+        name: Run macOS race tests
+        run: task test
       - name: Build and inspect packaged binary
         run: bash build/release/package.sh
       - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
@@ -89,7 +92,10 @@ jobs:
           output-file: dist/Dub-${{ matrix.platform }}-${{ matrix.arch }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
-      - run: jq -e '.spdxVersion and (.packages | length > 1)' dist/*.spdx.json
+      - name: Record vendored frontend dependencies in SBOM
+        run: |
+          python3 build/release/sbom_vendor.py "dist/Dub-${{ matrix.platform }}-${{ matrix.arch }}.spdx.json"
+          jq -e '.spdxVersion and (.packages | length > 1) and any(.packages[]; .name == "htmx.org")' dist/*.spdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Dub-${{ matrix.platform }}-${{ matrix.arch }}
@@ -109,30 +115,8 @@ jobs:
           pattern: Dub-*
           merge-multiple: true
           path: dist
-      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
-        with:
-          subject-path: dist/*
-
-  publish:
-    needs: [candidate, provenance]
-    runs-on: ubuntu-24.04
-    environment: release
-    permissions:
-      contents: write
-      attestations: read
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: Dub-*
-          merge-multiple: true
-          path: dist
-      - name: Verify inventory and publish
+      - name: Generate checksums before attestation
         working-directory: dist
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.candidate.outputs.tag }}
-          BASE: ${{ needs.candidate.outputs.base }}
         run: |
           set -euo pipefail
           for arch in amd64 arm64; do
@@ -144,6 +128,61 @@ jobs:
           test -s Dub-Finder.zip
           test "$(find . -mindepth 1 | wc -l)" -eq 11
           sha256sum Dub-* > SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-bundle
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [candidate, provenance]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-bundle
+          path: dist
+      - name: Verify inventory, attestations, and publish
+        working-directory: dist
+        env:
+          DEFAULT_TOKEN: ${{ github.token }}
+          DUB_APP_ID: ${{ vars.DUB_APP_ID }}
+          DUB_APP_PRIVATE_KEY: ${{ secrets.DUB_APP_PRIVATE_KEY }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          BASE: ${{ needs.candidate.outputs.base }}
+        run: |
+          set -euo pipefail
+          if [[ -n $DUB_APP_ID && -n $DUB_APP_PRIVATE_KEY && -f ../build/release/github_app_token.py ]]; then
+            GH_TOKEN=$(python3 ../build/release/github_app_token.py)
+            echo "::add-mask::$GH_TOKEN"
+          else
+            GH_TOKEN=$DEFAULT_TOKEN
+          fi
+          export GH_TOKEN
+          for arch in amd64 arm64; do
+            for file in "Dub-darwin-$arch.dmg" "Dub-linux-$arch.tar.gz" "Dub-linux-$arch.deb" \
+                        "Dub-darwin-$arch.spdx.json" "Dub-linux-$arch.spdx.json"; do
+              test -s "$file"
+            done
+          done
+          test -s Dub-Finder.zip
+          test -s SHA256SUMS.txt
+          test "$(find . -mindepth 1 | wc -l)" -eq 12
+          sha256sum -c SHA256SUMS.txt
+          for file in Dub-* SHA256SUMS.txt; do
+            gh attestation verify "$file" --repo "$GH_REPO"
+          done
           if [[ -n "$BASE" ]]; then
             test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$BASE"
             test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
@@ -164,3 +203,55 @@ jobs:
           gh release edit "$TAG" --draft=false
           gh release download "$TAG" --dir published
           (cd published && sha256sum -c ../SHA256SUMS.txt && cmp SHA256SUMS.txt ../SHA256SUMS.txt)
+
+  backport:
+    needs: [candidate, publish]
+    if: needs.candidate.outputs.base != ''
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Open backport PR to main
+        env:
+          FALLBACK_TOKEN: ${{ secrets.DUB_PATCH_TOKEN }}
+          DUB_APP_ID: ${{ vars.DUB_APP_ID }}
+          DUB_APP_PRIVATE_KEY: ${{ secrets.DUB_APP_PRIVATE_KEY }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          PATCH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n $DUB_APP_ID && -n $DUB_APP_PRIVATE_KEY && -f build/release/github_app_token.py ]]; then
+            GH_TOKEN=$(python3 build/release/github_app_token.py)
+            echo "::add-mask::$GH_TOKEN"
+          else
+            GH_TOKEN=$FALLBACK_TOKEN
+          fi
+          export GH_TOKEN
+          if [[ -z $GH_TOKEN ]]; then
+            echo "::notice::No bot token configured; backport $TAG to main manually."
+            exit 0
+          fi
+          branch="security/backport/$TAG"
+          if [[ -n "$(gh pr list --head "$branch" --base main --state all --json url --jq '.[].url')" ]]; then
+            exit 0
+          fi
+          git fetch origin "$PATCH_SHA"
+          if git merge-base --is-ancestor "$PATCH_SHA" HEAD; then
+            exit 0
+          fi
+          git switch -c "$branch"
+          if ! git -c user.name=github-actions -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' cherry-pick -x "$PATCH_SHA"; then
+            git cherry-pick --abort
+            echo "::warning::Automatic cherry-pick of $TAG onto main hit a conflict; backport manually."
+            exit 1
+          fi
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "Backport security patch from $TAG" \
+            --body "Automated backport of $PATCH_SHA from release $TAG to main."

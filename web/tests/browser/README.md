@@ -55,7 +55,7 @@ The JavaScriptCore fixtures in `web/tests` remain separate unit tests.
 Those fixtures use DOM and HTMX doubles. This suite does not.
 `task test` runs the Go tests, including JavaScriptCore fixtures on supported platforms.
 `task check` runs vet, lint, and the vulnerability scan.
-CI runs these commands on Linux and macOS.
+CI runs these commands on Linux; macOS race tests run during releases and weekly filesystem volume checks.
 CI also regenerates templ, CSS, and HTMX assets, then rejects committed-asset differences.
 
 ## Why native automation remains separate

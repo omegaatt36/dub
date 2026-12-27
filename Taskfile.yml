@@ -22,13 +22,14 @@ tasks:
       - task: test
   fmt:
     cmds:
-      - go tool golangci-lint fmt
+      - go tool -modfile=tools/go.mod golangci-lint fmt
       - go mod tidy
+      - (cd tools && go mod tidy)
   check:
     cmds:
       - go vet -all ./...
-      - go tool golangci-lint run
-      - go tool govulncheck ./...
+      - go tool -modfile=tools/go.mod golangci-lint run
+      - go tool -modfile=tools/go.mod govulncheck ./...
   test:
     cmds:
       - go test -race ./...
@@ -43,7 +44,7 @@ tasks:
     # file the build writes, so without it `task dev` leaves an unminified
     # app.css in the working tree and the next build shows a whole-file diff.
     cmds:
-      - go tool templ generate -watch & ./tailwindcss -i web/static/css/input.css -o web/static/css/app.css --minify --watch & go run .
+      - go tool -modfile=tools/go.mod templ generate -watch & ./tailwindcss -i web/static/css/input.css -o web/static/css/app.css --minify --watch & go run .
   build:
     desc: Build the application
     cmds:

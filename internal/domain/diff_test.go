@@ -115,4 +115,24 @@ func TestComputeDiff(t *testing.T) {
 		assert.Empty(t, oldSegs)
 		assert.Empty(t, newSegs)
 	})
+
+	t.Run("unicode prefix and suffix", func(t *testing.T) {
+		oldSegs, newSegs := ComputeDiff("照片_舊_2026.jpg", "照片_新_2026.jpg")
+		assert.Equal(t, "照片_舊_2026.jpg", joinAll(oldSegs))
+		assert.Equal(t, "照片_新_2026.jpg", joinAll(newSegs))
+		assert.Equal(t, "照片__2026.jpg", joinSegments(oldSegs, DiffEqual))
+		assert.Equal(t, "舊", joinSegments(oldSegs, DiffDelete))
+		assert.Equal(t, "新", joinSegments(newSegs, DiffInsert))
+	})
+
+	t.Run("very long differing strings stay bounded", func(t *testing.T) {
+		oldStr := "prefix_" + strings.Repeat("a", 4096) + "_suffix"
+		newStr := "prefix_" + strings.Repeat("b", 4096) + "_suffix"
+		oldSegs, newSegs := ComputeDiff(oldStr, newStr)
+		assert.Equal(t, oldStr, joinAll(oldSegs))
+		assert.Equal(t, newStr, joinAll(newSegs))
+		assert.Equal(t, "prefix__suffix", joinSegments(oldSegs, DiffEqual))
+		assert.Equal(t, strings.Repeat("a", 4096), joinSegments(oldSegs, DiffDelete))
+		assert.Equal(t, strings.Repeat("b", 4096), joinSegments(newSegs, DiffInsert))
+	})
 }

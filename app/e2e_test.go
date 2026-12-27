@@ -30,7 +30,7 @@ func TestE2E_FullRenameFlow(t *testing.T) {
 	dir := t.TempDir()
 	for i := 1; i <= 20; i++ {
 		path := filepath.Join(dir, fmt.Sprintf("file_%d.pdf", i))
-		require.NoError(t, os.WriteFile(path, []byte{}, 0o644))
+		require.NoError(t, os.WriteFile(path, []byte{}, 0o600))
 	}
 
 	// Wire real adapters (no mocks)
@@ -47,7 +47,7 @@ func TestE2E_FullRenameFlow(t *testing.T) {
 	// Step 1: Scan directory
 	t.Log("Step 1: Scan directory")
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -63,7 +63,7 @@ func TestE2E_FullRenameFlow(t *testing.T) {
 	// Step 2: Filter by pattern
 	t.Log("Step 2: Filter by pattern (file_)")
 	form = url.Values{"pattern": {`file_\d+`}}
-	req = httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -82,7 +82,7 @@ func TestE2E_FullRenameFlow(t *testing.T) {
 	_, _ = part.Write([]byte(namesContent))
 	_ = writer.Close()
 
-	req = httptest.NewRequest("POST", "/api/names/upload", body)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/upload", body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -94,7 +94,7 @@ func TestE2E_FullRenameFlow(t *testing.T) {
 
 	// Step 4: Preview
 	t.Log("Step 4: Preview rename")
-	req = httptest.NewRequest("POST", "/api/preview", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -115,7 +115,7 @@ func TestE2E_FullRenameFlow(t *testing.T) {
 
 	// Step 5: Execute rename
 	t.Log("Step 5: Execute rename")
-	req = httptest.NewRequest("POST", "/api/execute", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -165,7 +165,7 @@ func TestE2E_TemplateRenameFlow(t *testing.T) {
 	dir := t.TempDir()
 	for i := 1; i <= 5; i++ {
 		path := filepath.Join(dir, fmt.Sprintf("photo_%d.jpg", i))
-		_ = os.WriteFile(path, []byte{}, 0o644)
+		_ = os.WriteFile(path, []byte{}, 0o600)
 	}
 
 	realFS := &adapterfs.OSFileSystem{}
@@ -180,7 +180,7 @@ func TestE2E_TemplateRenameFlow(t *testing.T) {
 
 	// Scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -189,7 +189,7 @@ func TestE2E_TemplateRenameFlow(t *testing.T) {
 
 	// Generate with template
 	form = url.Values{"template": {"vacation_{index}"}}
-	req = httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -198,7 +198,7 @@ func TestE2E_TemplateRenameFlow(t *testing.T) {
 	assert.Equal(t, "vacation_1", app.state.NewNames[0])
 
 	// Preview
-	req = httptest.NewRequest("POST", "/api/preview", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -206,7 +206,7 @@ func TestE2E_TemplateRenameFlow(t *testing.T) {
 	assert.Equal(t, "vacation_1.jpg", app.state.Previews[0].NewName)
 
 	// Execute
-	req = httptest.NewRequest("POST", "/api/execute", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -230,7 +230,7 @@ func TestE2E_AlphaPatternExcludesNumeric(t *testing.T) {
 	dir := t.TempDir()
 	// Create mix of alpha and numeric filenames
 	for _, name := range []string{"a.pdf", "b.pdf", "c.pdf", "55688.pdf", "123.pdf"} {
-		_ = os.WriteFile(filepath.Join(dir, name), []byte{}, 0o644)
+		_ = os.WriteFile(filepath.Join(dir, name), []byte{}, 0o600)
 	}
 
 	realFS := &adapterfs.OSFileSystem{}
@@ -245,7 +245,7 @@ func TestE2E_AlphaPatternExcludesNumeric(t *testing.T) {
 
 	// Scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -254,7 +254,7 @@ func TestE2E_AlphaPatternExcludesNumeric(t *testing.T) {
 
 	// Filter with [alpha] — should match only a, b, c (not 55688, 123)
 	form = url.Values{"pattern": {"[alpha]"}}
-	req = httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -272,9 +272,9 @@ func TestE2E_AlphaPatternExcludesNumeric(t *testing.T) {
 // TestE2E_ConflictPrevention tests that conflicting names are NOT renamed.
 func TestE2E_ConflictPrevention(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("aaa"), 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "b.txt"), []byte("bbb"), 0o644)
-	_ = os.WriteFile(filepath.Join(dir, "c.txt"), []byte("ccc"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("aaa"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "b.txt"), []byte("bbb"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "c.txt"), []byte("ccc"), 0o600)
 
 	realFS := &adapterfs.OSFileSystem{}
 	realPM := &regex.Engine{}
@@ -288,7 +288,7 @@ func TestE2E_ConflictPrevention(t *testing.T) {
 
 	// Scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -297,7 +297,7 @@ func TestE2E_ConflictPrevention(t *testing.T) {
 	app.state.NewNames = []string{"same", "same", "unique"}
 
 	// Preview
-	req = httptest.NewRequest("POST", "/api/preview", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -311,7 +311,7 @@ func TestE2E_ConflictPrevention(t *testing.T) {
 	}
 	assert.Equal(t, 2, conflicts)
 
-	req = httptest.NewRequest("POST", "/api/execute", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -334,7 +334,7 @@ func TestE2E_UndoRename(t *testing.T) {
 	dir := t.TempDir()
 	for i := 1; i <= 3; i++ {
 		path := filepath.Join(dir, fmt.Sprintf("file_%d.txt", i))
-		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "content_%d", i), 0o644))
+		require.NoError(t, os.WriteFile(path, fmt.Appendf(nil, "content_%d", i), 0o600))
 	}
 
 	realFS := &adapterfs.OSFileSystem{}
@@ -349,7 +349,7 @@ func TestE2E_UndoRename(t *testing.T) {
 
 	// Step 1: Scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -357,21 +357,21 @@ func TestE2E_UndoRename(t *testing.T) {
 
 	// Step 2: Generate names
 	form = url.Values{"template": {"renamed_{index}"}}
-	req = httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	require.Len(t, app.state.NewNames, 3)
 
 	// Step 3: Preview
-	req = httptest.NewRequest("POST", "/api/preview", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	require.Len(t, app.state.Previews, 3)
 
 	// Step 4: Execute
-	req = httptest.NewRequest("POST", "/api/execute", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -390,7 +390,7 @@ func TestE2E_UndoRename(t *testing.T) {
 	assert.Contains(t, renamedNames, "renamed_3.txt")
 
 	// Step 5: Undo
-	req = httptest.NewRequest("POST", "/api/undo", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/undo", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -419,7 +419,7 @@ func TestE2E_UndoRename(t *testing.T) {
 func TestE2E_FindReplaceFlow(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"photo_001.jpg", "photo_002.jpg", "photo_003.jpg"} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte{}, 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte{}, 0o600))
 	}
 
 	realFS := &adapterfs.OSFileSystem{}
@@ -434,7 +434,7 @@ func TestE2E_FindReplaceFlow(t *testing.T) {
 
 	// Scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -442,7 +442,7 @@ func TestE2E_FindReplaceFlow(t *testing.T) {
 
 	// Find & Replace: photo → vacation
 	form = url.Values{"search": {"photo"}, "replace": {"vacation"}}
-	req = httptest.NewRequest("POST", "/api/names/findreplace", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/findreplace", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -455,7 +455,7 @@ func TestE2E_FindReplaceFlow(t *testing.T) {
 	assert.Equal(t, "vacation_001.jpg", app.state.Previews[0].NewName)
 
 	// Execute
-	req = httptest.NewRequest("POST", "/api/execute", nil)
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -476,7 +476,7 @@ func TestE2E_FindReplaceFlow(t *testing.T) {
 func TestE2E_TemplateWithPipes(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"hello.txt", "world.txt"} {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte{}, 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte{}, 0o600))
 	}
 
 	realFS := &adapterfs.OSFileSystem{}
@@ -491,7 +491,7 @@ func TestE2E_TemplateWithPipes(t *testing.T) {
 
 	// Scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -499,7 +499,7 @@ func TestE2E_TemplateWithPipes(t *testing.T) {
 
 	// Generate with pipes
 	form = url.Values{"template": {"{original|upper}_{index:3}"}}
-	req = httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -517,7 +517,7 @@ func TestE2E_TemplateWithPipes(t *testing.T) {
 func TestE2E_ConcurrentRequests(t *testing.T) {
 	dir := t.TempDir()
 	for i := 1; i <= 5; i++ {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("file_%d.txt", i)), []byte{}, 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("file_%d.txt", i)), []byte{}, 0o600))
 	}
 
 	realFS := &adapterfs.OSFileSystem{}
@@ -532,7 +532,7 @@ func TestE2E_ConcurrentRequests(t *testing.T) {
 
 	// Initial scan
 	form := url.Values{"path": {dir}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -545,7 +545,7 @@ func TestE2E_ConcurrentRequests(t *testing.T) {
 		go func(n int) {
 			defer wg.Done()
 			form := url.Values{"pattern": {fmt.Sprintf("file_%d", n%5+1)}}
-			req := httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+			req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)

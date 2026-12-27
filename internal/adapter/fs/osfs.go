@@ -12,15 +12,16 @@ import (
 // OSFileSystem implements port.FileSystem using the real OS filesystem.
 type OSFileSystem struct{}
 
-// OpenFile lets import callers enforce a read limit before allocating the file.
+// OpenFile lets import callers enforce a read limit before allocating the file
+// and rejects non-regular files such as FIFOs without blocking.
 func (f *OSFileSystem) OpenFile(path string) (io.ReadCloser, error) {
-	return os.Open(path)
+	return openRegularFile(path)
 }
 
 func (f *OSFileSystem) ReadDir(path string) ([]os.DirEntry, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", domain.ErrInvalidPath, err)
+		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidPath, err)
 	}
 	return entries, nil
 }
@@ -28,7 +29,7 @@ func (f *OSFileSystem) ReadDir(path string) ([]os.DirEntry, error) {
 func (f *OSFileSystem) Stat(path string) (os.FileInfo, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", domain.ErrInvalidPath, err)
+		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidPath, err)
 	}
 	return info, nil
 }

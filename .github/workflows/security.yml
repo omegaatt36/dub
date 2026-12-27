@@ -41,14 +41,25 @@ jobs:
       - id: audit
         run: |
           go mod verify
-          go build -o "$RUNNER_TEMP/check" golang.org/x/vuln/cmd/govulncheck
-          status=0
-          "$RUNNER_TEMP/check" ./... || status=$?
-          case "$status" in
-            0) exit 0 ;;
-            3) echo 'affected=true' >> "$GITHUB_OUTPUT" ;;
-            *) exit "$status" ;;
-          esac
+          if [[ -f tools/go.mod ]]; then
+            (cd tools && go mod verify)
+            go build -C tools -o "$RUNNER_TEMP/check" golang.org/x/vuln/cmd/govulncheck
+          else
+            go build -o "$RUNNER_TEMP/check" golang.org/x/vuln/cmd/govulncheck
+          fi
+          native_status=0
+          "$RUNNER_TEMP/check" ./... || native_status=$?
+          darwin_status=0
+          GOOS=darwin CGO_ENABLED=0 "$RUNNER_TEMP/check" ./internal/... ./app/... || darwin_status=$?
+          if [[ $native_status -ne 0 && $native_status -ne 3 ]]; then exit "$native_status"; fi
+          if [[ $darwin_status -ne 0 && $darwin_status -ne 3 ]]; then exit "$darwin_status"; fi
+          if [[ -f build/release/sbom_vendor.py ]]; then
+            python3 build/release/sbom_vendor.py --check-osv
+          fi
+          if [[ $native_status -eq 0 && $darwin_status -eq 0 ]]; then
+            exit 0
+          fi
+          echo 'affected=true' >> "$GITHUB_OUTPUT"
           test -f build/release/repair.py || { echo "::error::This release predates automatic maintenance. Prepare a manual backport."; exit 1; }
           echo "go=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
           old=$(awk '$1=="go"{print $2}' go.mod)
@@ -105,13 +116,24 @@ jobs:
           PYTHON
       - name: Propose the verified patch
         env:
-          GH_TOKEN: ${{ secrets.DUB_PATCH_TOKEN }}
+          FALLBACK_TOKEN: ${{ secrets.DUB_PATCH_TOKEN }}
+          DUB_APP_ID: ${{ vars.DUB_APP_ID }}
+          DUB_APP_PRIVATE_KEY: ${{ secrets.DUB_APP_PRIVATE_KEY }}
           AUTO_MERGE: ${{ vars.DUB_AUTO_MERGE }}
         run: |
           set -euo pipefail
-          [[ -n $GH_TOKEN ]] || { echo "::error::Set DUB_PATCH_TOKEN to open a maintenance PR"; exit 1; }
+          if [[ -n $DUB_APP_ID && -n $DUB_APP_PRIVATE_KEY && -f build/release/github_app_token.py ]]; then
+            GH_TOKEN=$(python3 build/release/github_app_token.py)
+            echo "::add-mask::$GH_TOKEN"
+          else
+            GH_TOKEN=$FALLBACK_TOKEN
+          fi
+          export GH_TOKEN
+          [[ -n $GH_TOKEN ]] || { echo "::error::Configure DUB_APP_ID/DUB_APP_PRIVATE_KEY or DUB_PATCH_TOKEN to open a maintenance PR"; exit 1; }
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE" --jq .sha)" = "$REV"
-          branch="security/$BASE/${REV:0:12}"
+          patch_hash=$(sha256sum "$RUNNER_TEMP/maintenance.patch" | cut -c1-12)
+          branch_prefix="security/$BASE/${REV:0:12}"
+          branch="${branch_prefix}-${patch_hash}"
           gh auth setup-git
           if git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null; then
             git fetch --depth=2 origin "refs/heads/$branch"
@@ -130,10 +152,37 @@ jobs:
             pr=$(gh pr create --base "$BASE" --head "$branch" --label security-patch \
               --title "Apply verified runtime security patch" --body "The stable audit failed and passed with this patch. Apply this change to main after verification.")
           fi
+          for old_pr in $(gh pr list --base "$BASE" --state open --label security-patch --json number,headRefName,isCrossRepository \
+            --jq ".[] | select(.isCrossRepository == false and (.headRefName | startswith(\"$branch_prefix\")) and .headRefName != \"$branch\") | .number"); do
+            gh pr close "$old_pr" --comment "Superseded by $pr"
+          done
           test "$(gh pr view "$pr" --json headRefOid --jq .headRefOid)" = "$head"
           if [[ $AUTO_MERGE == true ]]; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/branches/$BASE" --jq .protected)" = true
             if [[ "$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest == null')" == true ]]; then
               gh pr merge "$pr" --auto --squash --match-head-commit "$head"
             fi
+          fi
+
+  notify:
+    needs: [stable, propose]
+    if: always() && (needs.stable.result == 'failure' || needs.propose.result == 'failure')
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update security tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Stable security audit requires manual action"
+          gh label create security --description "Security audit and maintenance tracking" --color B60205 || true
+          existing=$(gh issue list --state open --label security --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          body="Automated stable security maintenance failed. Review the workflow logs and prepare a manual fix if needed: $RUN_URL"
+          if [[ -n $existing ]]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label security --body "$body"
           fi

@@ -31,7 +31,7 @@ func (e *Engine) ExpandShortcuts(pattern string) string {
 func (e *Engine) Compile(pattern string) (func(string) bool, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", domain.ErrInvalidPattern, err)
+		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidPattern, err)
 	}
 	return re.MatchString, nil
 }

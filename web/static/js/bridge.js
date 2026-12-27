@@ -8,6 +8,7 @@
 
   // Track global IME state (Single focus principle)
   let isComposing = false;
+  let deferredSyncAfterComposition = false;
 
   // Store input state before HTMX Swap
   let savedInputState = null;
@@ -44,6 +45,16 @@
     isComposing = false;
     // Trigger input handling immediately when composition ends
     handleSmartInput(e.target);
+    if (deferredSyncAfterComposition) {
+      deferredSyncAfterComposition = false;
+      const hasPending = [...pendingSaves].some((form) => form.isConnected);
+      if (!hasPending && !manualSaveDrain) {
+        htmx.ajax("GET", "/api/main", {
+          target: "#main-content",
+          swap: "innerHTML",
+        });
+      }
+    }
   });
 
   // --- Generic Debounced Input Handler ---
@@ -176,8 +187,10 @@
   // --- Smart Swap Preservation (Restore cursor & value) ---
 
   document.addEventListener("htmx:before:swap", (evt) => {
-    // Block swap during IME composition
+    // Block swap during IME composition, then resync once composition ends so
+    // server-side state updates are never permanently dropped.
     if (isComposing) {
+      deferredSyncAfterComposition = true;
       evt.preventDefault();
       return;
     }
@@ -417,6 +430,36 @@
   // every chip regardless of which panel was swapped in.
 
   document.addEventListener("click", (e) => {
+    const action = e.target.closest?.("[data-action]");
+    if (action) {
+      if (action.dataset.action === "open-about") {
+        window.dubAbout?.();
+        return;
+      }
+      if (action.dataset.action === "cycle-theme") {
+        window.cycleTheme?.();
+        return;
+      }
+    }
+
+    const confirmBtn = e.target.closest?.("[data-confirm]");
+    if (confirmBtn) {
+      window.__dubConfirm?.(confirmBtn.dataset.confirm === "true");
+      return;
+    }
+
+    const dismissBtn = e.target.closest?.("[data-dismiss-banner]");
+    if (dismissBtn) {
+      dismissBtn.closest?.("[data-banner]")?.remove();
+      return;
+    }
+
+    const shortcutBtn = e.target.closest?.("[data-append-shortcut]");
+    if (shortcutBtn) {
+      window.appendShortcut?.(shortcutBtn.dataset.appendShortcut);
+      return;
+    }
+
     const copy = e.target.closest?.("[data-copy-path]");
     if (copy) {
       copyText(copy.dataset.copyPath).then(() => {
@@ -439,6 +482,13 @@
     const frChip = e.target.closest?.("[data-append-field]");
     if (frChip) {
       window.appendToFindReplace(frChip.dataset.appendField, frChip.dataset.appendText);
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    const preset = e.target.closest?.("[data-pattern-preset]");
+    if (preset) {
+      window.applyPreset?.(preset);
     }
   });
 
@@ -589,11 +639,13 @@ window.selectDirectory = function () {
 window.dubDropFiles = async function ({ paths, target }) {
   try {
     await window.__dubFlush();
-    const params = new URLSearchParams(paths.map((path) => ["path", path]));
-    params.set("target", target);
-    return await htmx.ajax("POST", `/api/drop?${params}`, {
+    return await htmx.ajax("POST", "/api/drop", {
       target: "#main-content",
       swap: "innerHTML",
+      values: {
+        paths: JSON.stringify(paths),
+        target: target || "",
+      },
     });
   } catch (error) {
     window.__dubShowError?.("Failed to process dropped files: " + (error?.message || error));

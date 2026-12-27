@@ -72,6 +72,7 @@ type PageData struct {
 	// RecoveryPending blocks new renames until the user resolves a journal
 	// left by an interrupted operation in the selected directory.
 	RecoveryPending bool
+	RecoveryStatus  domain.RecoveryStatus
 }
 
 // AppContent renders the app UI without the HTML shell.
@@ -142,7 +143,7 @@ func MainContent(data PageData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = RecoveryPrompt(data.RecoveryPending).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = RecoveryPrompt(data.RecoveryPending, data.RecoveryStatus).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -153,7 +154,7 @@ func MainContent(data PageData) templ.Component {
 		var templ_7745c5c3_Var3 string
 		templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.SanitizeStyleAttributeValues(paneColumns(data.HideTree))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/template/page.templ`, Line: 88, Col: 95}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/template/page.templ`, Line: 89, Col: 95}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 		if templ_7745c5c3_Err != nil {

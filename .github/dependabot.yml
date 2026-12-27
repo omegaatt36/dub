@@ -20,6 +20,16 @@ updates:
       go-minor-patch:
         update-types: [minor, patch]
 
+  - package-ecosystem: gomod
+    directory: /tools
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      go-tools-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
     directory: /web/tests/browser
     schedule:

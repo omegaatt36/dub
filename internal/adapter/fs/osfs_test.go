@@ -17,8 +17,8 @@ func TestOSFileSystem_ReadDir(t *testing.T) {
 	t.Run("valid directory", func(t *testing.T) {
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		require.NoError(t, err)
-		_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o644)
-		_ = os.WriteFile(filepath.Join(dir, "b.txt"), []byte("world"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "b.txt"), []byte("world"), 0o600)
 
 		entries, err := fs.ReadDir(dir)
 		require.NoError(t, err)
@@ -39,7 +39,7 @@ func TestOSFileSystem_Stat(t *testing.T) {
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		require.NoError(t, err)
 		path := filepath.Join(dir, "test.txt")
-		_ = os.WriteFile(path, []byte("content"), 0o644)
+		_ = os.WriteFile(path, []byte("content"), 0o600)
 
 		info, err := fs.Stat(path)
 		require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestOSFileSystem_Rename(t *testing.T) {
 	require.NoError(t, err)
 	oldPath := filepath.Join(dir, "old.txt")
 	newPath := filepath.Join(dir, "new.txt")
-	_ = os.WriteFile(oldPath, []byte("content"), 0o644)
+	_ = os.WriteFile(oldPath, []byte("content"), 0o600)
 
 	require.NoError(t, fs.Rename(oldPath, newPath))
 
@@ -75,7 +75,7 @@ func TestOSFileSystem_ReadFile(t *testing.T) {
 		dir, err := filepath.EvalSymlinks(t.TempDir())
 		require.NoError(t, err)
 		path := filepath.Join(dir, "test.txt")
-		_ = os.WriteFile(path, []byte("hello\nworld"), 0o644)
+		_ = os.WriteFile(path, []byte("hello\nworld"), 0o600)
 
 		content, err := fs.ReadFile(path)
 		require.NoError(t, err)

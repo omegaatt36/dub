@@ -9,8 +9,14 @@ package template
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
+import (
+	"fmt"
+
+	"github.com/omegaatt36/dub/internal/domain"
+)
+
 // Recovery is explicit: opening a directory must never rename files on its own.
-func RecoveryPrompt(pending bool) templ.Component {
+func RecoveryPrompt(pending bool, status domain.RecoveryStatus) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -28,7 +34,74 @@ func RecoveryPrompt(pending bool) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		if pending {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"shrink-0 px-4 py-3 border-b border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 text-amber-900 dark:text-amber-100\" role=\"alert\"><p class=\"text-sm font-semibold\">An interrupted rename needs recovery.</p><p class=\"text-xs mt-1\">New renames are blocked in this folder. Keep its journal and temporary files until recovery is complete.</p><details class=\"mt-2 text-sm\"><summary class=\"cursor-pointer font-medium\">Review recovery</summary><p class=\"text-xs mt-2\">Recovery restores the original names. It clears the current naming draft and previews. It stops if file identities or destinations are unsafe.</p><button type=\"button\" class=\"mt-2 bg-amber-700 hover:bg-amber-600 text-white px-3 py-1.5 rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-amber-500\" hx-post=\"/api/recover\" hx-target=\"#main-content\" hx-swap=\"innerHTML\">Restore original names</button></details></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"shrink-0 px-4 py-3 border-b border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30 text-amber-900 dark:text-amber-100\" role=\"alert\"><p class=\"text-sm font-semibold\">An interrupted rename needs recovery.</p><p class=\"text-xs mt-1\">New renames are blocked in this folder. Keep its journal and temporary files until recovery is complete.</p><details class=\"mt-2 text-sm\"><summary class=\"cursor-pointer font-medium\">Review recovery</summary> ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if status.EntryCount > 0 {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<p class=\"text-xs mt-2\">Journal records ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var2 string
+				templ_7745c5c3_Var2, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d", status.EntryCount))
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/template/recovery.templ`, Line: 18, Col: 83}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var2))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, " file")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var3 string
+				templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(plural(status.EntryCount))
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/template/recovery.templ`, Line: 18, Col: 117}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, ".</p>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			if status.Reason != "" {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<p class=\"text-xs mt-2 font-mono break-words\">")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var4 string
+				templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(status.Reason)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/template/recovery.templ`, Line: 21, Col: 66}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</p>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			if status.CanRestore || (!status.CanDismiss && status.Reason == "") {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<p class=\"text-xs mt-2\">Recovery restores the original names. It clears the current naming draft and previews. It stops if file identities or destinations are unsafe.</p><button type=\"button\" class=\"mt-2 bg-amber-700 hover:bg-amber-600 text-white px-3 py-1.5 rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-amber-500\" hx-post=\"/api/recover\" hx-target=\"#main-content\" hx-swap=\"innerHTML\">Restore original names</button> ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			if status.CanDismiss {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<p class=\"text-xs mt-2\">This journal cannot be restored (no temporary staging files remain). Clearing it will unblock renames in this folder.</p><button type=\"button\" class=\"mt-2 bg-amber-700 hover:bg-amber-600 text-white px-3 py-1.5 rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:ring-amber-500\" hx-post=\"/api/recover/dismiss\" hx-target=\"#main-content\" hx-swap=\"innerHTML\">Clear orphaned journal</button>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</details></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -38,14 +38,29 @@ else
   install -Dm644 "$tmp/dub.desktop" "$root/usr/share/applications/dub.desktop"
   install -Dm644 "$tmp/dub.png" "$root/usr/share/pixmaps/dub.png"
   mkdir "$root/DEBIAN"
+  installed_size=$(du -sk "$root" | awk '{print $1}')
   cat > "$root/DEBIAN/control" <<CONTROL
 Package: dub
 Version: $DUB_VERSION
+Section: utils
+Priority: optional
 Architecture: $ARCH
+Installed-Size: $installed_size
 Maintainer: Dub maintainers <omegaatt36@users.noreply.github.com>
+Homepage: https://github.com/omegaatt36/dub
 Depends: libgtk-4-1, libwebkitgtk-6.0-4
 Description: Batch file renamer for the desktop
 CONTROL
+  for script in postinst postrm; do
+    cat > "$root/DEBIAN/$script" <<'SCRIPT'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+SCRIPT
+    chmod 755 "$root/DEBIAN/$script"
+  done
   dpkg-deb --root-owner-group --build "$root" "dist/$name.deb"
   dpkg-deb -x "dist/$name.deb" "$tmp/deb"
   cmp "$binary" "$tmp/deb/usr/bin/dub"

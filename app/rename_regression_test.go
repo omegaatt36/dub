@@ -172,3 +172,18 @@ func TestUndoRejectsRetargetedDirectoryAlias(t *testing.T) {
 		assert.FileExists(t, filepath.Join(dir, name), "original renamed files stay untouched")
 	}
 }
+
+func TestManualNamesMatchByPathWhenFormOrderDiffers(t *testing.T) {
+	a, dir := newUXApp(t)
+	files := a.activeFiles()
+	require.Len(t, files, 3)
+
+	renderPost(t, a, "/api/names", url.Values{
+		"method": {"manual"}, "action": {"update"},
+		"path_0": {files[2].Path}, "name_0": {"third"},
+		"path_1": {files[0].Path}, "name_1": {"first"},
+		"path_2": {files[1].Path}, "name_2": {"second"},
+	})
+	assert.Equal(t, []string{"first", "second", "third"}, a.state.NewNames)
+	assert.Equal(t, dir+"/a.txt", files[0].Path)
+}

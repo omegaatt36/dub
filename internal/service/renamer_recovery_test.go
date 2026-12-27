@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -331,4 +332,128 @@ func TestInterruptedPublicationLeavesNoPendingJournal(t *testing.T) {
 	p := safetyPreviews(t, dir, []string{"a"}, []string{"b"})
 	require.True(t, svc.ExecuteRename(p).Success)
 	require.FileExists(t, orphan)
+}
+
+type ghostDirEntry struct{ name string }
+
+func (g ghostDirEntry) Name() string               { return g.name }
+func (g ghostDirEntry) IsDir() bool                { return false }
+func (g ghostDirEntry) Type() fs.FileMode          { return 0 }
+func (g ghostDirEntry) Info() (fs.FileInfo, error) { return nil, os.ErrNotExist }
+
+type ghostFS struct {
+	osfs.OSFileSystem
+	ghost string
+}
+
+func (f *ghostFS) OpenRenameDirectory(path string) (port.RenameDirectory, error) {
+	d, err := f.OSFileSystem.OpenRenameDirectory(path)
+	if err != nil {
+		return nil, err
+	}
+	return &ghostDirectory{RenameDirectory: d, ghost: f.ghost}, nil
+}
+
+type ghostDirectory struct {
+	port.RenameDirectory
+	ghost string
+}
+
+func (d *ghostDirectory) ReadDir() ([]os.DirEntry, error) {
+	entries, err := d.RenameDirectory.ReadDir()
+	if err != nil {
+		return nil, err
+	}
+	return append(entries, ghostDirEntry{name: d.ghost}), nil
+}
+
+func (d *ghostDirectory) EntryIdentity(name string) (string, error) {
+	if name == d.ghost {
+		return "", os.ErrNotExist
+	}
+	return d.RenameDirectory.EntryIdentity(name)
+}
+
+func TestExecuteAndRecoverTolerateVanishingUnrelatedEntry(t *testing.T) {
+	dir := canonicalTempDir(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a"), []byte("owned"), 0o600))
+	p := safetyPreviews(t, dir, []string{"a"}, []string{"b"})
+
+	// Execute succeeds even if an unrelated entry vanishes between ReadDir and EntryIdentity.
+	gfs := &ghostFS{ghost: "temp.crdownload"}
+	svc := NewRenamerService(gfs)
+	res := svc.ExecuteRename(p)
+	require.True(t, res.Success, res.Message)
+	require.FileExists(t, filepath.Join(dir, "b"))
+
+	// Recovery also tolerates a vanished unrelated entry.
+	require.NoError(t, os.Rename(filepath.Join(dir, "b"), filepath.Join(dir, "a")))
+	p = safetyPreviews(t, dir, []string{"a"}, []string{"b"})
+	require.Panics(t, func() { NewRenamerService(&crashFS{stop: 1}).ExecuteRename(p) })
+	res = svc.RecoverRename(dir)
+	require.True(t, res.Success, res.Message)
+	require.FileExists(t, filepath.Join(dir, "a"))
+}
+
+func TestInspectAndDismissOrphanedJournal(t *testing.T) {
+	svc := NewRenamerService(&osfs.OSFileSystem{})
+
+	t.Run("valid journal cannot be dismissed", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a"), []byte("owned"), 0o600))
+		p := safetyPreviews(t, dir, []string{"a"}, []string{"b"})
+		require.Panics(t, func() { NewRenamerService(&crashFS{stop: 1}).ExecuteRename(p) })
+		status, err := svc.InspectRecovery(dir)
+		require.NoError(t, err)
+		require.True(t, status.Pending)
+		require.True(t, status.CanRestore)
+		require.False(t, status.CanDismiss)
+		require.Equal(t, 1, status.EntryCount)
+		require.False(t, svc.DismissOrphanedJournal(dir).Success)
+		require.FileExists(t, filepath.Join(dir, ".dub-rename-journal"))
+	})
+
+	t.Run("symlink journal cannot be dismissed", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		outside := filepath.Join(canonicalTempDir(t), "outside")
+		require.NoError(t, os.WriteFile(outside, []byte("outside"), 0o600))
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, ".dub-rename-journal")))
+		status, err := svc.InspectRecovery(dir)
+		require.Error(t, err)
+		require.True(t, status.Pending)
+		require.False(t, status.CanDismiss)
+		require.False(t, status.CanRestore)
+		require.False(t, svc.DismissOrphanedJournal(dir).Success)
+		require.FileExists(t, outside)
+	})
+
+	t.Run("corrupt journal with staging temp file cannot be dismissed", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".dub-rename-journal"), []byte("{"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".dub-rename-ABC123"), []byte("staged"), 0o600))
+		status, err := svc.InspectRecovery(dir)
+		require.Error(t, err)
+		require.True(t, status.Pending)
+		require.False(t, status.CanDismiss)
+		require.Contains(t, status.Reason, "temporary staging files")
+		require.False(t, svc.DismissOrphanedJournal(dir).Success)
+		require.FileExists(t, filepath.Join(dir, ".dub-rename-journal"))
+	})
+
+	t.Run("orphaned journal without staging files can be dismissed", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("ok"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".dub-rename-journal"), []byte("{"), 0o600))
+		status, err := svc.InspectRecovery(dir)
+		require.Error(t, err)
+		require.True(t, status.Pending)
+		require.True(t, status.CanDismiss)
+		require.False(t, status.CanRestore)
+		res := svc.DismissOrphanedJournal(dir)
+		require.True(t, res.Success, res.Message)
+		require.NoFileExists(t, filepath.Join(dir, ".dub-rename-journal"))
+		pending, err := svc.RecoveryPending(dir)
+		require.NoError(t, err)
+		require.False(t, pending)
+	})
 }

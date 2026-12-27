@@ -92,3 +92,21 @@ func TestJournalPublication(t *testing.T) {
 		})
 	}
 }
+
+func TestRenameDirectoryReadDirIsReentrant(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b"), 0o600))
+	session, err := (&OSFileSystem{}).OpenRenameDirectory(dir)
+	require.NoError(t, err)
+	defer session.Close()
+
+	first, err := session.ReadDir()
+	require.NoError(t, err)
+	second, err := session.ReadDir()
+	require.NoError(t, err)
+	require.Len(t, first, 2)
+	require.Len(t, second, 2)
+	require.Equal(t, first[0].Name(), second[0].Name())
+	require.Equal(t, first[1].Name(), second[1].Name())
+}

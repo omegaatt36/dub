@@ -34,8 +34,14 @@ func (f *OSFileSystem) OpenRenameDirectory(path string) (port.RenameDirectory, e
 	}
 	return &renameDirectory{file: os.NewFile(uintptr(fd), path)}, nil
 }
-func (d *renameDirectory) ReadDir() ([]os.DirEntry, error) { return d.file.ReadDir(-1) }
-func (d *renameDirectory) Close() error                    { return d.file.Close() }
+
+func (d *renameDirectory) ReadDir() ([]os.DirEntry, error) {
+	if _, err := d.file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	return d.file.ReadDir(-1)
+}
+func (d *renameDirectory) Close() error { return d.file.Close() }
 func (d *renameDirectory) Rename(oldName, newName string) error {
 	if d.journalID != "" {
 		if err := d.verifyJournal(); err != nil {

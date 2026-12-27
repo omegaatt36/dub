@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/omegaatt36/dub/web/template"
@@ -11,6 +12,13 @@ import (
 func (a *App) handleDrop(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		a.state.Error = "Failed to read dropped paths"
+	} else if raw := r.FormValue("paths"); raw != "" {
+		var paths []string
+		if err := json.Unmarshal([]byte(raw), &paths); err != nil {
+			a.state.Error = "Failed to read dropped paths"
+		} else {
+			a.dropFiles(paths, r.FormValue("target"))
+		}
 	} else {
 		a.dropFiles(r.Form["path"], r.FormValue("target"))
 	}

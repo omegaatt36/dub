@@ -15,6 +15,9 @@ import (
 // first, so a long session cannot grow the sidebar without limit.
 const maxExtraRoots = 5
 
+// maxFolderCacheEntries bounds cached directory listings across a long session.
+const maxFolderCacheEntries = 256
+
 // folderListing is one cached directory read: the subfolders, or why they
 // could not be read.
 type folderListing struct {
@@ -69,6 +72,21 @@ func (a *App) handleTreeVisibility(w http.ResponseWriter, r *http.Request) {
 func (a *App) cacheFolders(path string, listing folderListing) {
 	if a.folderCache == nil {
 		a.folderCache = make(map[string]folderListing)
+	}
+	if _, exists := a.folderCache[path]; !exists && len(a.folderCache) >= maxFolderCacheEntries {
+		for cached := range a.folderCache {
+			if !a.state.Expanded[cached] && cached != a.state.SelectedDirectory {
+				delete(a.folderCache, cached)
+			}
+		}
+		if len(a.folderCache) >= maxFolderCacheEntries {
+			for cached := range a.folderCache {
+				if cached != a.state.SelectedDirectory {
+					delete(a.folderCache, cached)
+					break
+				}
+			}
+		}
 	}
 	a.folderCache[path] = listing
 }

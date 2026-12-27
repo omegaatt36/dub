@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -58,7 +59,8 @@ func (o *folderOpener) open(path string) {
 	if path == "" || err != nil {
 		return
 	}
-	stat, err := os.Stat(abs)
+	abs = filepath.Clean(abs)
+	stat, err := os.Stat(abs) //nolint:gosec // G703: desktop app intentionally opens user-selected local directories.
 	if err != nil || !stat.IsDir() {
 		return
 	}
@@ -109,14 +111,39 @@ func main() {
 	}
 	api := http.NewServeMux()
 	api.Handle("/", dub.GetHandler())
+	var mainWin *application.WebviewWindow
 	desktop := application.New(application.Options{
 		Name:        "Dub",
 		Description: "Batch File Renamer",
 		Assets: application.AssetOptions{
-			Handler: newAssetHandler(api),
+			Handler:        newAssetHandler(api),
+			DisableLogging: true,
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		Linux: application.LinuxOptions{
+			ApplicationID: "com.omegaatt36.dub",
+			ProgramName:   "dub",
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.omegaatt36.dub",
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				if mainWin != nil {
+					mainWin.UnMinimise()
+					mainWin.Show()
+					mainWin.Focus()
+				}
+				if dir := secondInstanceDirectory(data.Args, data.WorkingDir); dir != "" {
+					folders.open(dir)
+				}
+			},
+		},
+		OnShutdown: func() {
+			dub.WaitForIdle()
+		},
+		PanicHandler: func(details *application.PanicDetails) {
+			slog.Error("application panic", "error", details.Error, "stack", details.StackTrace)
 		},
 	})
 
@@ -130,6 +157,8 @@ func main() {
 		URL:            "/",
 		EnableFileDrop: true,
 	})
+	mainWin = win
+	desktop.Menu.SetApplicationMenu(buildApplicationMenu(desktop, win))
 
 	desktop.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(event *application.ApplicationEvent) {
 		folders.open(event.Context().Filename())
@@ -177,6 +206,62 @@ func nativeDropScript(paths []string, target string) string {
 	return "window.dubDropFiles(" + string(payload) + ")"
 }
 
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func secondInstanceDirectory(args []string, workingDir string) string {
+	if len(args) <= 1 {
+		return ""
+	}
+	for _, arg := range args[1:] {
+		if arg == "" || strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if !filepath.IsAbs(arg) && workingDir != "" {
+			return filepath.Clean(filepath.Join(workingDir, arg))
+		}
+		return filepath.Clean(arg)
+	}
+	return ""
+}
+
+func buildApplicationMenu(desktop *application.App, win *application.WebviewWindow) *application.Menu {
+	menu := desktop.Menu.New()
+	if runtime.GOOS == "darwin" {
+		appMenu := menu.AddSubmenu("Dub")
+		appMenu.Add("About Dub").OnClick(func(*application.Context) {
+			if win != nil {
+				win.ExecJS("window.dubAbout()")
+			}
+		})
+		appMenu.AddSeparator()
+		appMenu.AddRole(application.Hide)
+		appMenu.AddRole(application.HideOthers)
+		appMenu.AddRole(application.ShowAll)
+		appMenu.AddSeparator()
+		appMenu.AddRole(application.Quit)
+	}
+	fileMenu := menu.AddSubmenu("File")
+	fileMenu.Add("Open Folder...").SetAccelerator("CmdOrCtrl+O").OnClick(func(*application.Context) {
+		if win != nil {
+			win.ExecJS("window.selectDirectory()")
+		}
+	})
+	fileMenu.AddSeparator()
+	fileMenu.AddRole(application.CloseWindow)
+	menu.AddRole(application.EditMenu)
+	menu.AddRole(application.WindowMenu)
+	return menu
+}
+
 // newAssetHandler composes everything the webview can ask for: the embedded
 // frontend at the root, and the HTMX API under /api/. ServeMux matches the
 // longer /api/ pattern first, so the two never depend on registration order.
@@ -187,7 +272,10 @@ func newAssetHandler(api http.Handler) http.Handler {
 	}))
 	mux.Handle("/api/", api)
 	mux.Handle("/", application.BundledAssetFileServer(assets))
-	return mux
+	cop := http.NewCrossOriginProtection()
+	_ = cop.AddTrustedOrigin("wails://localhost")
+	_ = cop.AddTrustedOrigin("wails://wails.localhost")
+	return withSecurityHeaders(cop.Handler(mux))
 }
 
 // pickDirectory shows the platform directory chooser. Wails serves the dialog

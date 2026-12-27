@@ -28,7 +28,7 @@ func workspace(t testing.TB) string {
 	require.NoError(t, err)
 	dir, err := os.MkdirTemp(base, "dub-probe-")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
+	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) }) //nolint:gosec // G703: dir is created by os.MkdirTemp inside the test workspace.
 	return dir
 }
 
@@ -114,7 +114,7 @@ func BenchmarkDirectory(b *testing.B) {
 			handler := desktop.GetHandler()
 			run("Render", func(b *testing.B) {
 				w := httptest.NewRecorder()
-				handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/main", nil))
+				handler.ServeHTTP(w, httptest.NewRequestWithContext(b.Context(), "GET", "/api/main", nil))
 				require.Equal(b, 200, w.Code)
 			})
 			// Swap two files so every directory size uses the same journal workload.

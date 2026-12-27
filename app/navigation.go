@@ -11,6 +11,14 @@ import (
 )
 
 func (a *App) handleSelectDirectory(w http.ResponseWriter, r *http.Request) {
+	if !a.dialogOpen.CompareAndSwap(false, true) {
+		work := a.snapshot()
+		work.readOnly = true
+		renderTempl(w, r, template.MainContent(work.buildPageData(nil)))
+		return
+	}
+	defer a.dialogOpen.Store(false)
+
 	// Prompt outside the operation gate so other UI actions and views remain
 	// responsive while the native OS dialog is open.
 	path, err := a.OpenDirectoryDialog()
@@ -48,6 +56,7 @@ func (a *App) handleScan(w http.ResponseWriter, r *http.Request) {
 // resolveDir narrows a file path to its parent directory, because a desktop
 // drop can hand over either a folder or a single file.
 func (a *App) resolveDir(path string) string {
+	path = filepath.Clean(path)
 	if info, err := a.fs.Stat(path); err == nil && !info.IsDir() {
 		return filepath.Dir(path)
 	}

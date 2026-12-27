@@ -24,11 +24,11 @@ func (a *App) newRouter() http.Handler {
 	mux.HandleFunc("POST /api/names/generate", a.handleNamesGenerate)
 	mux.HandleFunc("POST /api/names/findreplace", a.handleNamesFindReplace)
 	mux.HandleFunc("POST /api/names/upload", a.handleNamesUpload)
-	mux.HandleFunc("POST /api/names/load", a.handleNamesLoad)
 	mux.HandleFunc("POST /api/preview", a.handlePreview)
 	mux.HandleFunc("POST /api/execute", a.handleExecute)
 	mux.HandleFunc("POST /api/undo", a.handleUndo)
 	mux.HandleFunc("POST /api/recover", a.handleRecover)
+	mux.HandleFunc("POST /api/recover/dismiss", a.handleRecoverDismiss)
 	mux.HandleFunc("POST /api/drop", a.handleDrop)
 
 	// No CORS headers: wildcard access would let unrelated pages rename files.

@@ -104,8 +104,47 @@ func TestRecoveryRequiresExplicitActionAndBlocksExecution(t *testing.T) {
 	if !strings.Contains(html, "clears the current naming draft") {
 		t.Error("recovery must explain which work it discards")
 	}
-	if html := renderFrontend(t, RecoveryPrompt(false)); html != "" {
+	if html := renderFrontend(t, RecoveryPrompt(false, domain.RecoveryStatus{})); html != "" {
 		t.Error("normal directories must not show recovery controls")
+	}
+	dismissHTML := renderFrontend(t, RecoveryPrompt(true, domain.RecoveryStatus{
+		Pending:    true,
+		CanDismiss: true,
+		Reason:     "malformed rename journal",
+	}))
+	if !strings.Contains(dismissHTML, `hx-post="/api/recover/dismiss"`) || !strings.Contains(dismissHTML, "malformed rename journal") {
+		t.Error("orphaned journal must display reason and explicit dismiss action")
+	}
+	restoreHTML := renderFrontend(t, RecoveryPrompt(true, domain.RecoveryStatus{
+		Pending:    true,
+		EntryCount: 3,
+		CanRestore: true,
+	}))
+	if !strings.Contains(restoreHTML, "Journal records 3 files.") || !strings.Contains(restoreHTML, `hx-post="/api/recover"`) {
+		t.Error("restorable journal must show entry count and restore action")
+	}
+}
+
+func TestTemplatesAvoidInlineEventHandlers(t *testing.T) {
+	data := PageData{
+		SelectedDirectory: "/dir",
+		Crumbs:            []Crumb{{Name: "dir", Path: "/dir"}},
+		Error:             "something went wrong",
+		Previews:          []domain.RenamePreview{{OriginalName: "a.txt", NewName: "b.txt", OriginalPath: "/dir/a.txt"}},
+		ChangedCount:      1,
+		Result:            &domain.RenameResult{Success: true, Message: "ok"},
+	}
+	for name, component := range map[string]templ.Component{
+		"MainContent":  MainContent(data),
+		"ErrorBanner":  ErrorBanner("boom"),
+		"PatternInput": PatternInput("", 1, 1, "", true),
+		"Actions":      Actions(data),
+		"DirectoryBar": DirectoryBar(data),
+	} {
+		html := renderFrontend(t, component)
+		if strings.Contains(html, "onclick=") || strings.Contains(html, "onchange=") {
+			t.Errorf("%s contains inline event handler for CSP violation", name)
+		}
 	}
 }
 

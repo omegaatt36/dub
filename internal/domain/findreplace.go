@@ -19,7 +19,7 @@ func FindReplace(files []FileItem, search, replace string) ([]string, error) {
 
 	re, err := regexp.Compile(search)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrInvalidPattern, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidPattern, err)
 	}
 
 	names := make([]string, len(files))

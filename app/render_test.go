@@ -16,7 +16,7 @@ import (
 
 func renderPost(t *testing.T, app *App, path string, form url.Values) string {
 	t.Helper()
-	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	app.GetHandler().ServeHTTP(rec, req)
@@ -26,7 +26,7 @@ func renderPost(t *testing.T, app *App, path string, form url.Values) string {
 func renderGet(t *testing.T, app *App, path string) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	app.GetHandler().ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+	app.GetHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
 	return rec.Body.String()
 }
 

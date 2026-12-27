@@ -40,7 +40,7 @@ func TestHandleScan_WithServiceMock(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"path": {"/test/dir"}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -76,7 +76,7 @@ func TestHandlePattern_WithServiceMock(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"pattern": {"file"}}
-	req := httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -111,7 +111,7 @@ func TestHandlePreview_WithServiceMock(t *testing.T) {
 
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/preview", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -150,7 +150,7 @@ func TestHandleExecute_WithServiceMock(t *testing.T) {
 
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/execute", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

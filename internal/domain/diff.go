@@ -15,6 +15,8 @@ type DiffSegment struct {
 	Type DiffType
 }
 
+const maxDiffCells = 65536 // 256 * 256
+
 // ComputeDiff computes character-level diff between two strings using LCS.
 // Returns two segment slices: one for the old string (Equal+Delete)
 // and one for the new string (Equal+Insert).
@@ -30,6 +32,59 @@ func ComputeDiff(old, new string) ([]DiffSegment, []DiffSegment) {
 	oldRunes := []rune(old)
 	newRunes := []rune(new)
 
+	// Trim common prefix and suffix before running LCS to avoid wasting memory
+	// and time on unchanged regions.
+	prefixLen := 0
+	for prefixLen < len(oldRunes) && prefixLen < len(newRunes) && oldRunes[prefixLen] == newRunes[prefixLen] {
+		prefixLen++
+	}
+	oldEnd, newEnd := len(oldRunes), len(newRunes)
+	for oldEnd > prefixLen && newEnd > prefixLen && oldRunes[oldEnd-1] == newRunes[newEnd-1] {
+		oldEnd--
+		newEnd--
+	}
+
+	prefix := string(oldRunes[:prefixLen])
+	suffix := string(oldRunes[oldEnd:])
+	midOld := oldRunes[prefixLen:oldEnd]
+	midNew := newRunes[prefixLen:newEnd]
+
+	var oldSegs, newSegs []DiffSegment
+	if prefix != "" {
+		oldSegs = appendSegment(oldSegs, prefix, DiffEqual)
+		newSegs = appendSegment(newSegs, prefix, DiffEqual)
+	}
+
+	switch {
+	case len(midOld) == 0:
+		if len(midNew) > 0 {
+			newSegs = appendSegment(newSegs, string(midNew), DiffInsert)
+		}
+	case len(midNew) == 0:
+		oldSegs = appendSegment(oldSegs, string(midOld), DiffDelete)
+	case len(midNew) > maxDiffCells/len(midOld):
+		// Bound worst-case LCS memory on very long differing names.
+		oldSegs = appendSegment(oldSegs, string(midOld), DiffDelete)
+		newSegs = appendSegment(newSegs, string(midNew), DiffInsert)
+	default:
+		midOldSegs, midNewSegs := diffLCS(midOld, midNew)
+		for _, s := range midOldSegs {
+			oldSegs = appendSegment(oldSegs, s.Text, s.Type)
+		}
+		for _, s := range midNewSegs {
+			newSegs = appendSegment(newSegs, s.Text, s.Type)
+		}
+	}
+
+	if suffix != "" {
+		oldSegs = appendSegment(oldSegs, suffix, DiffEqual)
+		newSegs = appendSegment(newSegs, suffix, DiffEqual)
+	}
+
+	return oldSegs, newSegs
+}
+
+func diffLCS(oldRunes, newRunes []rune) ([]DiffSegment, []DiffSegment) {
 	// Compute LCS table
 	lcs := computeLCS(oldRunes, newRunes)
 

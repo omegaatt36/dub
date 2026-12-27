@@ -44,7 +44,7 @@ func TestNoCORSHeaders(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, nil)
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
@@ -66,7 +66,7 @@ func TestPreflightNotShortCircuited(t *testing.T) {
 	app := newTestApp()
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest(http.MethodOptions, "/api/execute", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/execute", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -129,12 +129,12 @@ func TestHandlePatternInvalidRegex(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"path": {"/dir"}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
 	form = url.Values{"pattern": {"[unclosed"}}
-	req = httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -166,7 +166,7 @@ func TestHandlePatternClearsStalePatternError(t *testing.T) {
 	app.state.PatternError = "stale error from a previous pattern"
 
 	form := url.Values{"pattern": {"a"}}
-	req := httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -290,7 +290,7 @@ func TestHandlePage(t *testing.T) {
 	app := newTestApp()
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("GET", "/api/page", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/api/page", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -303,7 +303,7 @@ func TestHandleScan(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"path": {"/test/dir"}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -317,7 +317,7 @@ func TestHandleScanEmptyPath(t *testing.T) {
 	app := newTestApp()
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/scan", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -336,7 +336,7 @@ func TestHandlePattern(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"pattern": {"file"}}
-	req := httptest.NewRequest("POST", "/api/pattern", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -356,7 +356,7 @@ func TestHandleNamesGenerate(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"template": {"photo_{index}"}}
-	req := httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -378,7 +378,7 @@ func TestHandlePreview(t *testing.T) {
 
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/preview", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -402,7 +402,7 @@ func TestHandlePreviewClear(t *testing.T) {
 	handler := app.GetHandler()
 
 	form := url.Values{"clear": {"true"}}
-	req := httptest.NewRequest("POST", "/api/preview", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/preview", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -425,7 +425,7 @@ func TestHandleExecuteNoPreviews(t *testing.T) {
 	app := newTestApp()
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/execute", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -450,7 +450,7 @@ func TestHandleNames(t *testing.T) {
 		"name_0": {"alpha"},
 		"name_1": {"beta"},
 	}
-	req := httptest.NewRequest("POST", "/api/names", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -479,7 +479,7 @@ func TestHandleNamesUpload(t *testing.T) {
 	body.WriteString("new_name_1\nnew_name_2\n")
 	body.WriteString("\r\n--" + boundary + "--\r\n")
 
-	req := httptest.NewRequest("POST", "/api/names/upload", strings.NewReader(body.String()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/upload", strings.NewReader(body.String()))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -493,7 +493,7 @@ func TestHandleNamesUploadNoFile(t *testing.T) {
 	app := newTestApp()
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/names/upload", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/upload", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -538,7 +538,7 @@ func TestHandleExecuteLogsResult(t *testing.T) {
 
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/execute", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/execute", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -562,7 +562,7 @@ func TestHandleUndoNothingToUndo(t *testing.T) {
 	app := newTestApp()
 	handler := app.GetHandler()
 
-	req := httptest.NewRequest("POST", "/api/undo", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/undo", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -590,7 +590,7 @@ func newSelectionApp() *App {
 func scanSelectionApp(t *testing.T, app *App) {
 	t.Helper()
 	form := url.Values{"path": {"/dir"}}
-	req := httptest.NewRequest("POST", "/api/scan", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/scan", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 }
@@ -627,13 +627,13 @@ func TestUntickingRebuildsNamesForTheNewSet(t *testing.T) {
 	scanSelectionApp(t, app)
 
 	genForm := url.Values{"template": {"x_{index}"}}
-	genReq := httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(genForm.Encode()))
+	genReq := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(genForm.Encode()))
 	genReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), genReq)
 	require.Len(t, app.state.NewNames, 3)
 
 	form := url.Values{"path": {"/dir/a.txt"}, "ticked": {"false"}}
-	req := httptest.NewRequest("POST", "/api/tick", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/tick", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
@@ -663,7 +663,7 @@ func TestTickAll(t *testing.T) {
 			require.Len(t, app.activeFiles(), 3)
 
 			form := url.Values{"ticked": {tt.ticked}}
-			req := httptest.NewRequest("POST", "/api/tick-all", strings.NewReader(form.Encode()))
+			req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/tick-all", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
@@ -677,7 +677,7 @@ func TestTickWithoutPath(t *testing.T) {
 	app := newSelectionApp()
 	scanSelectionApp(t, app)
 
-	req := httptest.NewRequest("POST", "/api/tick", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/tick", nil)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
@@ -691,12 +691,12 @@ func TestTicksSurvivePatternChange(t *testing.T) {
 	scanSelectionApp(t, app)
 
 	form := url.Values{"path": {"/dir/b.txt"}, "ticked": {"false"}}
-	req := httptest.NewRequest("POST", "/api/tick", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/tick", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
 	patternForm := url.Values{"pattern": {".txt"}}
-	patternReq := httptest.NewRequest("POST", "/api/pattern", strings.NewReader(patternForm.Encode()))
+	patternReq := httptest.NewRequestWithContext(t.Context(), "POST", "/api/pattern", strings.NewReader(patternForm.Encode()))
 	patternReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
@@ -713,7 +713,7 @@ func TestExtensionPolicyEndpoint(t *testing.T) {
 	assert.Equal(t, port.KeepExtension, app.state.ExtensionPolicy, "conversion must be opt-in")
 
 	form := url.Values{"convert": {"true"}}
-	req := httptest.NewRequest("POST", "/api/extension-policy", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/extension-policy", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
@@ -729,12 +729,12 @@ func TestExtensionPolicyAppliesToGeneratedNames(t *testing.T) {
 
 	// Enable conversion before generating names.
 	form := url.Values{"convert": {"true"}}
-	req := httptest.NewRequest("POST", "/api/extension-policy", strings.NewReader(form.Encode()))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/extension-policy", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 
 	genForm := url.Values{"template": {"trip_{index}.md"}}
-	genReq := httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(genForm.Encode()))
+	genReq := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(genForm.Encode()))
 	genReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), genReq)
 
@@ -752,7 +752,7 @@ func TestKeepExtensionIsTheDefault(t *testing.T) {
 	scanSelectionApp(t, app)
 
 	genForm := url.Values{"template": {"trip_{index}.md"}}
-	genReq := httptest.NewRequest("POST", "/api/names/generate", strings.NewReader(genForm.Encode()))
+	genReq := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/generate", strings.NewReader(genForm.Encode()))
 	genReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	app.GetHandler().ServeHTTP(httptest.NewRecorder(), genReq)
 
@@ -770,4 +770,13 @@ func TestResetForDirectoryRestoresSafePolicy(t *testing.T) {
 
 	scanSelectionApp(t, app)
 	assert.Equal(t, port.KeepExtension, app.state.ExtensionPolicy)
+}
+
+func TestRemovedNamesLoadEndpointReturnsNotFound(t *testing.T) {
+	a := newTestApp()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/names/load", strings.NewReader("path=/etc/hosts"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	a.GetHandler().ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
 }

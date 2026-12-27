@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +50,7 @@ func (r *blockingRenamer) ExecuteRename(previews []domain.RenamePreview) domain.
 func requestAsync(handler http.Handler, method, path string, form url.Values) <-chan *httptest.ResponseRecorder {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
@@ -228,7 +230,7 @@ func TestConcurrentViewsAndMutations(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 20 {
-				req := httptest.NewRequest("GET", "/api/page", nil)
+				req := httptest.NewRequestWithContext(t.Context(), "GET", "/api/page", nil)
 				handler.ServeHTTP(httptest.NewRecorder(), req)
 			}
 		})
@@ -314,4 +316,28 @@ func TestRefreshDoesNotRenderCanceledPrompt(t *testing.T) {
 	close(release)
 	assert.NotContains(t, awaitResponse(t, refresh).Body.String(), "data-discard-cancel")
 	assert.Empty(t, a.snapshot().state.PendingDir)
+}
+
+func TestSelectDirectoryIsSingleFlight(t *testing.T) {
+	a := newTestApp()
+	opened, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	a.pickDirectory = func() (string, error) {
+		if calls.Add(1) == 1 {
+			close(opened)
+		}
+		<-release
+		return "", nil
+	}
+
+	h := a.GetHandler()
+	first := requestAsync(h, "POST", "/api/select-directory", nil)
+	<-opened
+	second := awaitResponse(t, requestAsync(h, "POST", "/api/select-directory", nil))
+	assert.Equal(t, http.StatusOK, second.Code)
+	assert.Equal(t, int32(1), calls.Load())
+
+	close(release)
+	awaitResponse(t, first)
+	assert.Equal(t, int32(1), calls.Load())
 }

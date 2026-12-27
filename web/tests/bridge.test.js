@@ -162,7 +162,9 @@ test('native drop waits for pending manual save before posting paths and target'
  finishSave(); await drop;
  assert.equal(calls.length,2);
  assert.equal(calls[1].method,'POST');
- assert.equal(calls[1].url,'/api/drop?path=%2Fa+%26+b&path=%2Fsecond&target=scan');
+ assert.equal(calls[1].url,'/api/drop');
+ assert.equal(calls[1].values.paths,JSON.stringify(['/a & b','/second']));
+ assert.equal(calls[1].values.target,'scan');
  assert.equal(calls[1].target,'#main-content');
 });
 
@@ -188,4 +190,49 @@ test('htmx response error surfaces non-silent failures and ignores silent refres
  app.emit('htmx:response:error',{detail:{ctx:{request:{action:'/api/execute'},response:{status:503}}}});
  assert.equal(errors.length,1);
  assert.match(errors[0],/HTTP 503/);
+});
+
+test('IME-blocked swap triggers GET /api/main resync on compositionend',()=>{
+ const calls=[];
+ const app=bridge({ajax(method,url,options){calls.push({method,url,target:options?.target});return Promise.resolve();}});
+ let prevented=false;
+ app.emit('compositionstart');
+ app.emit('htmx:before:swap',{preventDefault(){prevented=true;}});
+ assert.equal(prevented,true);
+ assert.equal(calls.length,0);
+ const target={dataset:{},closest(){return null;}};
+ app.emit('compositionend',{target});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].method,'GET');
+ assert.equal(calls[0].url,'/api/main');
+ assert.equal(calls[0].target,'#main-content');
+});
+
+test('delegated click and change handlers drive CSP-safe controls',()=>{
+ const events=[];
+ const app=bridge();
+ app.window.dubAbout=()=>events.push('about');
+ app.window.cycleTheme=()=>events.push('theme');
+ app.window.__dubConfirm=show=>events.push(`confirm:${show}`);
+ app.window.appendShortcut=text=>events.push(`shortcut:${text}`);
+ app.window.applyPreset=el=>events.push(`preset:${el.value}`);
+ const makeTarget=(attrs)=>({
+  value:attrs.value,
+  closest(sel){
+   if(sel==='[data-action]'&&attrs.action) return {dataset:{action:attrs.action}};
+   if(sel==='[data-confirm]'&&attrs.confirm!==undefined) return {dataset:{confirm:attrs.confirm}};
+   if(sel==='[data-dismiss-banner]'&&attrs.dismiss) return {closest(){return {remove(){events.push('dismiss');}};}};
+   if(sel==='[data-append-shortcut]'&&attrs.shortcut) return {dataset:{appendShortcut:attrs.shortcut}};
+   if(sel==='[data-pattern-preset]'&&attrs.preset) return this;
+   return null;
+  },
+ });
+ app.emit('click',{target:makeTarget({action:'open-about'})});
+ app.emit('click',{target:makeTarget({action:'cycle-theme'})});
+ app.emit('click',{target:makeTarget({confirm:'true'})});
+ app.emit('click',{target:makeTarget({confirm:'false'})});
+ app.emit('click',{target:makeTarget({dismiss:true})});
+ app.emit('click',{target:makeTarget({shortcut:'[serial]'})});
+ app.emit('change',{target:makeTarget({preset:true,value:'\\d+'})});
+ assert.deepEqual(events,['about','theme','confirm:true','confirm:false','dismiss','shortcut:[serial]','preset:\\d+']);
 });

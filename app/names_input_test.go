@@ -97,7 +97,7 @@ func TestUploadFailurePreservesDraftAndCleansMultipartFiles(t *testing.T) {
 		_, err = io.WriteString(part, content)
 		require.NoError(t, err)
 		require.NoError(t, writer.Close())
-		req := httptest.NewRequest("POST", "/api/names/upload", &body)
+		req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/upload", &body)
 		req.Header.Set("Content-Type", writer.FormDataContentType())
 		a.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 		assertDraftPreserved(t, before, a.snapshot().state)
@@ -164,6 +164,17 @@ func TestHTTPDropUsesNativeSemantics(t *testing.T) {
 	assert.Equal(t, []string{"first.txt", "second.txt"}, a.snapshot().state.NewNames)
 }
 
+func TestHTTPDropAcceptsJSONPathsBody(t *testing.T) {
+	a := dropTestApp()
+	body := renderPost(t, a, "/api/drop", map[string][]string{
+		"paths":  {`["/tmp/a & b","/tmp/second dir"]`},
+		"target": {DropTargetScan},
+	})
+	assert.Contains(t, body, `id="file-list"`)
+	assert.Equal(t, "/tmp/a & b", a.snapshot().state.SelectedDirectory)
+	assert.Contains(t, a.snapshot().state.Error, "2 items")
+}
+
 func TestUploadReaderFailurePreservesDraft(t *testing.T) {
 	a := newTestApp()
 	before := namingDraft(a)
@@ -173,7 +184,7 @@ func TestUploadReaderFailurePreservesDraft(t *testing.T) {
 	require.NoError(t, err)
 	_, err = io.WriteString(part, "valid\n")
 	require.NoError(t, err)
-	req := httptest.NewRequest("POST", "/api/names/upload",
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/upload",
 		io.MultiReader(&prefix, failedReader{errors.New("upload interrupted")}))
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	a.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
@@ -191,7 +202,7 @@ func TestSuccessfulUploadRemovesTemporaryFiles(t *testing.T) {
 	_, err = io.WriteString(part, strings.Repeat("a\n", 40000))
 	require.NoError(t, err)
 	require.NoError(t, writer.Close())
-	req := httptest.NewRequest("POST", "/api/names/upload", &body)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/names/upload", &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	a.GetHandler().ServeHTTP(httptest.NewRecorder(), req)
 	assert.Len(t, a.snapshot().state.NewNames, 40000)

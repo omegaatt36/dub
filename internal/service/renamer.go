@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"golang.org/x/text/cases"
@@ -19,11 +20,26 @@ func NewRenamerService(fs port.FileSystem) *RenamerService {
 	return &RenamerService{fs: fs}
 }
 
+func isBiDiControl(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) ||
+		(r >= 0x2066 && r <= 0x2069) ||
+		r == 0x200E || r == 0x200F || r == 0x061C
+}
+
 func validateFileName(name string) error {
 	if name == "" || name == "." || name == ".." ||
+		len(name) > 255 ||
 		domain.IsRenameInternal(name) ||
 		strings.ContainsAny(name, "/\\\x00") {
 		return domain.ErrInvalidFileName
+	}
+	if runtime.GOOS == "darwin" && strings.ContainsRune(name, ':') {
+		return domain.ErrInvalidFileName
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || isBiDiControl(r) {
+			return domain.ErrInvalidFileName
+		}
 	}
 	return nil
 }
@@ -73,7 +89,7 @@ func (s *RenamerService) PreviewRename(files []domain.FileItem, newNames []strin
 			directory = d
 			id, err := d.Identity()
 			if err != nil || id == "" {
-				return nil, fmt.Errorf("cannot identify directory: %v", err)
+				return nil, fmt.Errorf("cannot identify directory: %w", err)
 			}
 			for i := range previews {
 				previews[i].DirectoryID = id
@@ -184,8 +200,12 @@ func (s *RenamerService) ExecuteRename(previews []domain.RenamePreview) domain.R
 	}
 	seen := make(map[string]bool, len(ids))
 	for _, e := range entries {
+		key := nameKey(e.Name(), sensitive)
 		entryID, err := d.EntryIdentity(e.Name())
 		if err != nil {
+			if os.IsNotExist(err) && !sources[key] && !targets[key] {
+				continue
+			}
 			return renameFailure(err)
 		}
 		if ids[entryID] {
@@ -194,7 +214,6 @@ func (s *RenamerService) ExecuteRename(previews []domain.RenamePreview) domain.R
 			}
 			seen[entryID] = true
 		}
-		key := nameKey(e.Name(), sensitive)
 		if targets[key] && !sources[key] {
 			return renameFailure(fmt.Errorf("target already exists: %q", e.Name()))
 		}

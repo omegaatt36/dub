@@ -53,6 +53,7 @@ func (a *App) buildPageData(result *domain.RenameResult) template.PageData {
 		ReplacePattern: a.state.ReplacePattern,
 		CanUndo:        a.state.CanUndo, Result: result,
 		RecoveryPending: a.state.RecoveryPending,
+		RecoveryStatus:  a.state.RecoveryStatus,
 	}
 }
 

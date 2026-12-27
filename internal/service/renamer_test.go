@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -318,6 +320,17 @@ func TestPreviewRenameRejectsUnsafeNames(t *testing.T) {
 		{name: "forward slash", proposed: "sub/dir"},
 		{name: "backslash", proposed: `sub\dir`},
 		{name: "nul byte", proposed: "bad\x00name"},
+		{name: "exceeds max bytes", proposed: strings.Repeat("a", 256)},
+		{name: "newline control", proposed: "bad\nname"},
+		{name: "tab control", proposed: "bad\tname"},
+		{name: "del control", proposed: "bad\x7fname"},
+		{name: "bidi override", proposed: "doc\u202egpj.exe"},
+	}
+	if runtime.GOOS == "darwin" {
+		tests = append(tests, struct {
+			name     string
+			proposed string
+		}{name: "darwin colon", proposed: "bad:name"})
 	}
 
 	for _, tt := range tests {

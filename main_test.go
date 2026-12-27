@@ -58,7 +58,7 @@ func get(t *testing.T, handler http.Handler, target string) (int, string) {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil))
 
 	body, err := io.ReadAll(rec.Body)
 	if err != nil {
@@ -275,5 +275,78 @@ func TestFolderOpenerWaitsForPageAndHandlesFinder(t *testing.T) {
 	folders.open(second)
 	if len(opened) != 2 || opened[0] != dir || opened[1] != second {
 		t.Fatalf("opened %q", opened)
+	}
+}
+
+func TestAssetHandlerSecurityHeadersAndCrossOriginProtection(t *testing.T) {
+	handler := newTestAssetHandler(t)
+
+	for _, target := range []string{"/", "/api/page"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d, want 200", target, rec.Code)
+		}
+		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
+			t.Errorf("GET %s missing strict CSP, got %q", target, csp)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("GET %s X-Content-Type-Options = %q, want nosniff", target, got)
+		}
+		if got := rec.Header().Get("Referrer-Policy"); got != "no-referrer" {
+			t.Errorf("GET %s Referrer-Policy = %q, want no-referrer", target, got)
+		}
+	}
+
+	for _, tc := range []struct {
+		name, origin, site string
+		wantStatus         int
+	}{
+		{"cross origin denied", "https://attacker.invalid", "", http.StatusForbidden},
+		{"cross site denied", "", "cross-site", http.StatusForbidden},
+		{"wails localhost allowed", "wails://localhost", "cross-site", http.StatusOK},
+		{"same origin allowed", "", "same-origin", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/scan", nil)
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.site != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("POST /api/scan = %d, want %d", rec.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestIndexHTMLHasNoInlineScriptsOrHandlers(t *testing.T) {
+	raw, err := assets.ReadFile("web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	if strings.Contains(html, "onclick=") || strings.Contains(html, "onchange=") {
+		t.Error("web/index.html contains inline event handlers")
+	}
+	inlineScript := regexp.MustCompile(`<script(?:\s[^>]*)?>\s*[^<\s]`)
+	if inlineScript.MatchString(html) {
+		t.Error("web/index.html contains an inline script body")
+	}
+}
+
+func TestSecondInstanceDirectory(t *testing.T) {
+	if got := secondInstanceDirectory([]string{"dub", "--flag", "photos"}, "/Users/alice"); got != "/Users/alice/photos" {
+		t.Fatalf("relative arg resolved to %q", got)
+	}
+	if got := secondInstanceDirectory([]string{"dub", "/tmp/dir/"}, "/Users/alice"); got != "/tmp/dir" {
+		t.Fatalf("absolute arg resolved to %q", got)
+	}
+	if got := secondInstanceDirectory([]string{"dub", "-v"}, "/Users/alice"); got != "" {
+		t.Fatalf("flags-only args resolved to %q", got)
 	}
 }

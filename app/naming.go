@@ -28,8 +28,26 @@ func (a *App) handleNames(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("action") == "update" {
 		files := a.activeFiles()
 		names := make([]string, len(files))
-		for i := range files {
-			names[i] = r.FormValue(fmt.Sprintf("name_%d", i))
+		byPath := make(map[string]string)
+		for i := 0; i < len(r.Form); i++ {
+			pathKey := fmt.Sprintf("path_%d", i)
+			if !r.Form.Has(pathKey) {
+				break
+			}
+			byPath[r.FormValue(pathKey)] = r.FormValue(fmt.Sprintf("name_%d", i))
+		}
+		if len(byPath) > 0 {
+			for i, f := range files {
+				if val, ok := byPath[f.Path]; ok {
+					names[i] = val
+				} else {
+					names[i] = a.state.ManualNames[f.Path]
+				}
+			}
+		} else {
+			for i := range files {
+				names[i] = r.FormValue(fmt.Sprintf("name_%d", i))
+			}
 		}
 		a.state.NewNames = names
 		a.state.NamesTyped = true
@@ -93,7 +111,7 @@ func (a *App) handleNamesUpload(w http.ResponseWriter, r *http.Request) {
 			_ = r.MultipartForm.RemoveAll()
 		}
 	}()
-	if err := r.ParseMultipartForm(64 << 10); err != nil {
+	if err := r.ParseMultipartForm(64 << 10); err != nil { //nolint:gosec // G120: request body is bounded by http.MaxBytesReader above.
 		a.state.Error = fmt.Sprintf("Failed to read uploaded file: %v", err)
 		renderTempl(w, r, template.MainContent(a.buildPageData(nil)))
 		return
@@ -110,15 +128,6 @@ func (a *App) handleNamesUpload(w http.ResponseWriter, r *http.Request) {
 		a.state.Error = fmt.Sprintf("Failed to read names: %v", err)
 	} else {
 		a.installLoadedNames(names)
-	}
-	renderTempl(w, r, template.MainContent(a.buildPageData(nil)))
-}
-
-func (a *App) handleNamesLoad(w http.ResponseWriter, r *http.Request) {
-	if path := r.FormValue("path"); path == "" {
-		a.state.Error = "No file path provided"
-	} else {
-		a.loadNamesPath(path)
 	}
 	renderTempl(w, r, template.MainContent(a.buildPageData(nil)))
 }

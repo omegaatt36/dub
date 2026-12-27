@@ -24,21 +24,33 @@ class RepairTest(unittest.TestCase):
         elif cmd == ["go", "get", "golang.org/x/sys@patch"]:
             mod.write_text(mod.read_text().replace("v0.51.0", "v0.51.1"))
         elif cmd[0] == "check":
+            self.checks.append((tuple(cmd[1:]), kwargs.get("env", {}).get("GOOS")))
             return SimpleNamespace(returncode=next(self.results))
 
     def test_toolchain(self):
-        self.results = iter([0])
+        self.checks = []
+        self.results = iter([0, 0])
         with patch("repair.subprocess.run", self.fake):
             self.assertEqual(repair("check", "go1.27.5", "go1.27.6"), "go")
+        self.assertEqual(self.checks, [(("./...",), None), (("./internal/...", "./app/..."), "darwin")])
+
+    def test_darwin_finding_blocks_incomplete_patch(self):
+        self.checks = []
+        self.results = iter([0, 3, 0, 0])
+        with patch("repair.subprocess.run", self.fake):
+            self.assertEqual(repair("check", "go1.27.5", "go1.27.6"), "golang.org/x/sys")
+        self.assertIn("go 1.27.5", Path("go.mod").read_text())
 
     def test_module_only(self):
-        self.results = iter([3, 0])
+        self.checks = []
+        self.results = iter([3, 0, 0, 0])
         with patch("repair.subprocess.run", self.fake):
             self.assertEqual(repair("check", "go1.27.5", "go1.27.6"), "golang.org/x/sys")
         self.assertIn("go 1.27.5", Path("go.mod").read_text())
 
     def test_no_fix_or_scanner_error(self):
-        for results in [[3, 3], [1]]:
+        for results in [[3, 0, 3, 0], [1]]:
+            self.checks = []
             self.results = iter(results)
             self.reset_module()
             with patch("repair.subprocess.run", self.fake), self.assertRaises(RuntimeError):

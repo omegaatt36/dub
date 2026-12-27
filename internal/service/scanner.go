@@ -40,7 +40,7 @@ func (s *ScannerService) Scan(path string) ([]domain.FileItem, error) {
 			Name:      name,
 			Path:      filepath.Join(path, name),
 			Extension: domain.Extension(name),
-			Size:      uint64(info.Size()),
+			Size:      uint64(max(info.Size(), 0)),
 			ModTime:   info.ModTime(),
 		})
 	}

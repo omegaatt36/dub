@@ -226,14 +226,14 @@ func TestRefresh_SilentAnswersNothingWhenNothingChanged(t *testing.T) {
 	samples := filepath.Join(home, "samples")
 	renderPost(t, a, "/api/scan", url.Values{"path": {samples}})
 
-	req := httptest.NewRequest("POST", "/api/refresh?silent=true", nil)
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/refresh?silent=true", nil)
 	rec := httptest.NewRecorder()
 	a.GetHandler().ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusNoContent, rec.Code, "an unchanged folder must not swap the page under the user")
 
 	require.NoError(t, os.WriteFile(filepath.Join(samples, "new.txt"), []byte("x"), 0o600))
 	rec = httptest.NewRecorder()
-	a.GetHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/refresh?silent=true", nil))
+	a.GetHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "POST", "/api/refresh?silent=true", nil))
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "new.txt")
 }
@@ -247,7 +247,7 @@ func TestRefresh_SilentIgnoresTheSortOrder(t *testing.T) {
 	renderPost(t, a, "/api/sort", url.Values{"sort": {"name:desc"}})
 
 	rec := httptest.NewRecorder()
-	a.GetHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/refresh?silent=true", nil))
+	a.GetHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "POST", "/api/refresh?silent=true", nil))
 
 	assert.Equal(t, http.StatusNoContent, rec.Code, "a sorted list is not a changed list")
 }
@@ -269,7 +269,7 @@ func TestRefresh_SilentIgnoresAVanishedFolder(t *testing.T) {
 	require.NoError(t, os.Remove(gone))
 
 	rec := httptest.NewRecorder()
-	a.GetHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/api/refresh?silent=true", nil))
+	a.GetHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), "POST", "/api/refresh?silent=true", nil))
 
 	assert.Equal(t, http.StatusNoContent, rec.Code)
 	assert.Empty(t, a.state.Error, "a background check must not raise an error toast")
@@ -314,4 +314,16 @@ func TestUndoAndShortcuts_AreAdvertisedInTheBar(t *testing.T) {
 
 	assert.Contains(t, body, `hx-post="/api/refresh"`)
 	assert.Contains(t, body, "data-copy-path")
+}
+
+func TestScanCleansTrailingSeparatorBeforeExecute(t *testing.T) {
+	a, home := newFolderApp(t)
+	samples := filepath.Join(home, "samples")
+
+	renderPost(t, a, "/api/scan", url.Values{"path": {samples + string(filepath.Separator)}})
+	assert.Equal(t, samples, a.state.SelectedDirectory)
+
+	renderPost(t, a, "/api/names/generate", url.Values{"template": {"clean_{index}"}})
+	renderPost(t, a, "/api/execute", nil)
+	assert.FileExists(t, filepath.Join(samples, "clean_1.txt"))
 }

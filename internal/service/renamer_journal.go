@@ -127,26 +127,95 @@ func checkedMove(d port.RenameDirectory, from, to, id string) error {
 // RecoveryPending is read-only. Even an unreadable or malformed journal blocks
 // new operations; the caller can show the error and an explicit recovery action.
 func (s *RenamerService) RecoveryPending(directory string) (bool, error) {
+	status, err := s.InspectRecovery(directory)
+	return status.Pending, err
+}
+
+// InspectRecovery reports the read-only recovery state of directory, including
+// whether a corrupt or orphaned journal can be safely dismissed.
+func (s *RenamerService) InspectRecovery(directory string) (domain.RecoveryStatus, error) {
 	opener, ok := s.fs.(port.RenameDirectoryOpener)
 	if !ok {
 		// Legacy preview-only filesystems cannot create journals. Execution
 		// still rejects these filesystems in openLocked.
-		return false, nil
+		return domain.RecoveryStatus{}, nil
 	}
 	d, err := opener.OpenRenameDirectory(directory)
 	if err != nil {
-		return false, err
+		return domain.RecoveryStatus{}, err
 	}
 	defer d.Close()
 	data, err := d.ReadJournal()
 	if os.IsNotExist(err) {
-		return false, nil
+		return domain.RecoveryStatus{}, nil
 	}
 	if err != nil {
-		return true, err
+		return domain.RecoveryStatus{Pending: true, Reason: err.Error()}, err
 	}
-	_, err = decodeJournal(d, data)
-	return true, err
+	j, err := decodeJournal(d, data)
+	if err == nil {
+		return domain.RecoveryStatus{Pending: true, EntryCount: len(j.Entries), CanRestore: true}, nil
+	}
+	entries, readErr := d.ReadDir()
+	if readErr != nil {
+		return domain.RecoveryStatus{
+			Pending: true,
+			Reason:  fmt.Sprintf("%v; failed to inspect directory: %v", err, readErr),
+		}, err
+	}
+	if hasStagingEntries(entries) {
+		return domain.RecoveryStatus{
+			Pending: true,
+			Reason:  fmt.Sprintf("%v; temporary staging files still exist in this folder", err),
+		}, err
+	}
+	return domain.RecoveryStatus{
+		Pending:    true,
+		CanDismiss: true,
+		Reason:     err.Error(),
+	}, err
+}
+
+func hasStagingEntries(entries []os.DirEntry) bool {
+	for _, e := range entries {
+		if domain.IsRenameInternal(e.Name()) && e.Name() != ".dub-rename-journal" {
+			return true
+		}
+	}
+	return false
+}
+
+// DismissOrphanedJournal removes an unreadable, malformed, or mismatched
+// regular-file journal only when no temporary staging files remain.
+func (s *RenamerService) DismissOrphanedJournal(directory string) domain.RenameResult {
+	d, err := s.openLocked(directory)
+	if err != nil {
+		return renameFailure(err)
+	}
+	defer d.Close()
+	data, err := d.ReadJournal()
+	if os.IsNotExist(err) {
+		return domain.RenameResult{Success: true, Message: "No interrupted rename"}
+	}
+	if err != nil {
+		return renameFailure(err)
+	}
+	if _, err := decodeJournal(d, data); err == nil {
+		return renameFailure(fmt.Errorf("journal is valid; restore original names instead of dismissing"))
+	}
+	entries, err := d.ReadDir()
+	if err != nil {
+		return renameFailure(err)
+	}
+	if hasStagingEntries(entries) {
+		return renameFailure(fmt.Errorf("cannot dismiss journal while temporary staging files remain"))
+	}
+	if err := d.RemoveJournal(); errors.Is(err, port.ErrJournalRemovalSync) {
+		return domain.RenameResult{Success: true, Message: "Cleared orphaned rename journal" + syncWarning}
+	} else if err != nil {
+		return renameFailure(err)
+	}
+	return domain.RenameResult{Success: true, Message: "Cleared orphaned rename journal"}
 }
 
 func decodeJournal(d port.RenameDirectory, data []byte) (renameJournal, error) {
@@ -236,6 +305,9 @@ func restoreJournal(d port.RenameDirectory, j renameJournal) error {
 		}
 		id, err := d.EntryIdentity(e.Name())
 		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
 			return err
 		}
 		if i, ok := expected[id]; ok {

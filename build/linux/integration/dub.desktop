@@ -6,5 +6,6 @@ Comment=Batch rename files in a folder
 Exec=dub %f
 Icon=dub
 Terminal=false
+StartupWMClass=dub
 Categories=Utility;FileTools;
 MimeType=inode/directory;

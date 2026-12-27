@@ -48,7 +48,7 @@ func TestBrowserHostRejectsCrossOriginAndRebindingBeforeAPI(t *testing.T) {
 				w.WriteHeader(http.StatusNoContent)
 			})
 			handler := browserHandler(api, t.TempDir(), authority)
-			request := httptest.NewRequest(http.MethodPost, "http://"+test.host+"/api/scan", nil)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+test.host+"/api/scan", nil)
 			request.Header.Set("Origin", test.origin)
 			request.Header.Set("Sec-Fetch-Site", test.site)
 			response := httptest.NewRecorder()

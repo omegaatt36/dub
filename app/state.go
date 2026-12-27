@@ -48,6 +48,7 @@ type AppState struct {
 	LastRenameDir     string
 	CanUndo           bool
 	RecoveryPending   bool
+	RecoveryStatus    domain.RecoveryStatus
 	// NamesTyped records that the current names came from the manual editor. The
 	// names themselves cannot say so, and only typed names are lost for good on
 	// a directory change: a template or search rule can be re-applied, a loaded
@@ -132,6 +133,7 @@ func (s *AppState) ResetForDirectory() {
 	s.LoadedNames = nil
 	s.ExtensionPolicy = port.KeepExtension
 	s.RecoveryPending = false
+	s.RecoveryStatus = domain.RecoveryStatus{}
 }
 
 // ClearPreviews drops the preview set without touching names or the filter.

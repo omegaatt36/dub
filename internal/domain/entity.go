@@ -61,6 +61,16 @@ type RenameResult struct {
 	RollbackErrors []string
 }
 
+// RecoveryStatus describes whether a directory has an interrupted rename
+// journal and which explicit recovery action is safe to offer.
+type RecoveryStatus struct {
+	Pending    bool
+	EntryCount int
+	CanRestore bool
+	CanDismiss bool
+	Reason     string
+}
+
 // FormatFileSize formats a file size in bytes to a human-readable string.
 func FormatFileSize(size uint64) string {
 	const (

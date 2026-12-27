@@ -22,7 +22,7 @@ tasks:
   templ:
     summary: Generate templ files
     cmds:
-      - go tool templ generate
+      - go tool -modfile=tools/go.mod templ generate
 
   css:
     summary: Build Tailwind CSS

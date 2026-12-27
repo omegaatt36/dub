@@ -132,13 +132,49 @@ func (a *App) handleRecover(w http.ResponseWriter, r *http.Request) {
 	renderTempl(w, r, template.MainContent(a.buildPageData(&result)))
 }
 
+func (a *App) handleRecoverDismiss(w http.ResponseWriter, r *http.Request) {
+	dismisser, ok := a.renamer.(interface {
+		DismissOrphanedJournal(string) domain.RenameResult
+	})
+	if !ok || a.state.SelectedDirectory == "" {
+		a.state.Error = "Clearing orphaned journals is not available for this directory"
+		renderTempl(w, r, template.MainContent(a.buildPageData(nil)))
+		return
+	}
+	result := dismisser.DismissOrphanedJournal(a.state.SelectedDirectory)
+	if result.Success {
+		a.state.Error = ""
+	}
+	a.updateRecoveryStatus()
+	renderTempl(w, r, template.MainContent(a.buildPageData(&result)))
+}
+
 func (a *App) updateRecoveryStatus() {
 	a.state.RecoveryPending = false
+	a.state.RecoveryStatus = domain.RecoveryStatus{}
+	if a.state.SelectedDirectory == "" {
+		return
+	}
+	if inspector, ok := a.renamer.(interface {
+		InspectRecovery(string) (domain.RecoveryStatus, error)
+	}); ok {
+		status, err := inspector.InspectRecovery(a.state.SelectedDirectory)
+		a.state.RecoveryStatus = status
+		a.state.RecoveryPending = status.Pending || err != nil
+		if err != nil {
+			a.state.Error = fmt.Sprintf("Failed to check rename recovery: %v", err)
+		}
+		return
+	}
 	if status, ok := a.renamer.(interface {
 		RecoveryPending(string) (bool, error)
-	}); ok && a.state.SelectedDirectory != "" {
+	}); ok {
 		pending, err := status.RecoveryPending(a.state.SelectedDirectory)
 		a.state.RecoveryPending = pending || err != nil
+		a.state.RecoveryStatus = domain.RecoveryStatus{
+			Pending:    a.state.RecoveryPending,
+			CanRestore: pending && err == nil,
+		}
 		if err != nil {
 			a.state.Error = fmt.Sprintf("Failed to check rename recovery: %v", err)
 		}
