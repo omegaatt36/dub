@@ -1,0 +1,49 @@
+name: Filesystem compatibility
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '11 4 * * 0'
+permissions:
+  contents: read
+jobs:
+  volume:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, fs: ext4}
+          - {os: ubuntu-24.04, fs: btrfs}
+          - {os: macos-latest, fs: APFS}
+          - {os: macos-latest, fs: "Case-sensitive APFS"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Test a disposable disk image
+        env:
+          FS: ${{ matrix.fs }}
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          export DUB_TEST_VOLUME="$root/volume"
+          mkdir "$DUB_TEST_VOLUME"
+          if [[ $RUNNER_OS == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y btrfs-progs
+            truncate -s 512M "$root/image"
+            "mkfs.$FS" "$root/image"
+            sudo mount -o loop "$root/image" "$DUB_TEST_VOLUME"
+            trap 'sudo umount "$DUB_TEST_VOLUME"' EXIT
+            sudo chown "$(id -u):$(id -g)" "$DUB_TEST_VOLUME"
+          else
+            hdiutil create -size 512m -fs "$FS" -volname DubTest "$root/image.dmg"
+            hdiutil attach -nobrowse -mountpoint "$DUB_TEST_VOLUME" "$root/image.dmg"
+            trap 'hdiutil detach "$DUB_TEST_VOLUME"' EXIT
+          fi
+          go test -count=1 -v ./tests/scale
+          TMPDIR="$DUB_TEST_VOLUME" go test -count=1 ./internal/adapter/fs ./internal/service
+          go test -run '^$' -bench '^BenchmarkDirectory$/^1000$' -benchtime=1x ./tests/scale

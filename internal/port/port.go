@@ -1,6 +1,7 @@
 package port
 
 import (
+	"errors"
 	"os"
 
 	"github.com/omegaatt36/dub/internal/domain"
@@ -51,6 +52,8 @@ type Renamer interface {
 	PreviewRename(files []domain.FileItem, newNames []string, policy ExtensionPolicy) ([]domain.RenamePreview, error)
 	ExecuteRename(previews []domain.RenamePreview) domain.RenameResult
 }
+
+var ErrJournalRemovalSync = errors.New("journal removed but directory sync failed")
 
 type RenameDirectory interface {
 	Identity() (string, error)

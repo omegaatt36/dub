@@ -25,5 +25,21 @@
                 Loading Dub…
             </div>
         </div>
+        <dialog id="about" aria-labelledby="about-title" class="bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md p-4 text-sm" style="margin:auto;width:min(32rem,90vw)">
+            <form method="dialog" class="flex items-center justify-between">
+                <h2 id="about-title" class="font-semibold">About Dub</h2>
+                <button class="text-xs p-1.5" autofocus>Close</button>
+            </form>
+            <p id="build-info" class="py-2"></p>
+            <label><input type="checkbox" id="update-startup" /> Check GitHub for updates at startup</label>
+            <div class="flex items-center gap-2 py-2">
+                <button id="update-check" class="bg-blue-600 text-white rounded-md px-3 py-1.5">Check for updates</button>
+                <button id="update-open" hidden>Open release</button>
+                <button id="update-skip" hidden>Skip version</button>
+            </div>
+            <p id="update-status" role="status"></p>
+            <div id="update-notes" style="max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+        </dialog>
+        <script src="/static/js/desktop.js"></script>
     </body>
 </html>

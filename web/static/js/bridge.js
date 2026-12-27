@@ -444,7 +444,7 @@
 
   // --- Keyboard Shortcuts ---
   document.addEventListener("keydown", (e) => {
-    if (isComposing || e.isComposing || e.keyCode === 229) return;
+    if (isComposing || e.isComposing || e.keyCode === 229 || document.getElementById("about")?.open) return;
 
     const isMod = e.metaKey || e.ctrlKey;
 

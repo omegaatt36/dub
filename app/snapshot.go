@@ -10,6 +10,9 @@ import (
 func (a *App) snapshot() *App {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.scanCanceled == nil {
+		a.scanCanceled = make(chan struct{})
+	}
 	s := *a.state
 	s.AllFiles = slices.Clone(s.AllFiles)
 	s.MatchedFiles = slices.Clone(s.MatchedFiles)
@@ -28,6 +31,7 @@ func (a *App) snapshot() *App {
 	}
 	return &App{
 		fs: a.fs, scanner: a.scanner, pattern: a.pattern, renamer: a.renamer,
+		pendingAtStart: s.PendingDir, scanCanceled: a.scanCanceled,
 		state: &s, pickDirectory: a.pickDirectory, home: a.home,
 		logger: a.logger, folderCache: cache,
 	}
@@ -36,6 +40,10 @@ func (a *App) snapshot() *App {
 func (a *App) publish(work *App) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// A fast cancel can finish while this mutation waits for filesystem IO.
+	if work.pendingCanceled() {
+		work.state.PendingDir = ""
+	}
 	a.state = work.state
 	a.folderCache = work.folderCache
 }

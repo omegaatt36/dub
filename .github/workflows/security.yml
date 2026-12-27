@@ -1,0 +1,139 @@
+name: Stable security maintenance
+on:
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: dub-security
+  cancel-in-progress: false
+
+jobs:
+  stable:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      patched: ${{ steps.fix.outputs.patched }}
+      base: ${{ steps.stable.outputs.base }}
+      sha: ${{ steps.stable.outputs.sha }}
+    steps:
+      - id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ $tag =~ ^v([0-9]+\.[0-9]+)\.[0-9]+$ ]]
+          echo "base=release/${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.stable.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+      - id: audit
+        run: |
+          go mod verify
+          go build -o "$RUNNER_TEMP/check" golang.org/x/vuln/cmd/govulncheck
+          status=0
+          "$RUNNER_TEMP/check" ./... || status=$?
+          case "$status" in
+            0) exit 0 ;;
+            3) echo 'affected=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+          test -f build/release/repair.py || { echo "::error::This release predates automatic maintenance. Prepare a manual backport."; exit 1; }
+          echo "go=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+          old=$(awk '$1=="go"{print $2}' go.mod)
+          [[ $old =~ ^([0-9]+\.[0-9]+)(\.[0-9]+)?$ ]]
+          echo "minor=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+      - if: steps.audit.outputs.affected == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ steps.audit.outputs.minor }}.x
+          check-latest: true
+      - id: fix
+        if: steps.audit.outputs.affected == 'true'
+        env:
+          OLD_GO: ${{ steps.audit.outputs.go }}
+        run: |
+          export LATEST_GO
+          LATEST_GO=$(go env GOVERSION)
+          python3 build/release/repair.py
+          echo "patched=true" >> "$GITHUB_OUTPUT"
+      - if: steps.fix.outputs.patched == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: maintenance
+          path: ${{ runner.temp }}/maintenance.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  propose:
+    needs: stable
+    if: needs.stable.outputs.patched == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      BASE: ${{ needs.stable.outputs.base }}
+      REV: ${{ needs.stable.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.stable.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: maintenance
+          path: ${{ runner.temp }}
+      - name: Check the patch before loading credentials
+        run: |
+          git apply --index --include=go.mod --include=go.sum "$RUNNER_TEMP/maintenance.patch"
+          python3 - <<'PYTHON'
+          import sys
+          sys.path.insert(0, "build/release")
+          from policy import check_patch, git
+          if git("diff", "--cached", "--name-only").splitlines() not in (["go.mod"], ["go.mod", "go.sum"]):
+              raise ValueError("Unexpected patch contents")
+          check_patch(*(git("show", rev + ":" + path) for path in ("go.mod", "go.sum") for rev in ("HEAD", "")))
+          PYTHON
+      - name: Propose the verified patch
+        env:
+          GH_TOKEN: ${{ secrets.DUB_PATCH_TOKEN }}
+          AUTO_MERGE: ${{ vars.DUB_AUTO_MERGE }}
+        run: |
+          set -euo pipefail
+          [[ -n $GH_TOKEN ]] || { echo "::error::Set DUB_PATCH_TOKEN to open a maintenance PR"; exit 1; }
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$BASE" --jq .sha)" = "$REV"
+          branch="security/$BASE/${REV:0:12}"
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" > /dev/null; then
+            git fetch --depth=2 origin "refs/heads/$branch"
+            test "$(git show -s --format=%P FETCH_HEAD)" = "$REV"
+            test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git write-tree)"
+            head=$(git rev-parse FETCH_HEAD)
+          else
+            test "$?" = 2
+            git switch -c "$branch"
+            git -c user.name=github-actions -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m "Apply verified runtime security patch"
+            head=$(git rev-parse HEAD)
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          pr=$(gh pr list --head "$branch" --base "$BASE" --json url,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .url')
+          if [[ -z $pr ]]; then
+            pr=$(gh pr create --base "$BASE" --head "$branch" --label security-patch \
+              --title "Apply verified runtime security patch" --body "The stable audit failed and passed with this patch. Apply this change to main after verification.")
+          fi
+          test "$(gh pr view "$pr" --json headRefOid --jq .headRefOid)" = "$head"
+          if [[ $AUTO_MERGE == true ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/branches/$BASE" --jq .protected)" = true
+            if [[ "$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest == null')" == true ]]; then
+              gh pr merge "$pr" --auto --squash --match-head-commit "$head"
+            fi
+          fi

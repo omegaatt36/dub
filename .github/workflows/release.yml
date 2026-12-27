@@ -1,97 +1,166 @@
 name: Release
-
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
+    branches: ["release/**"]
 
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: dub-release
+  cancel-in-progress: false
 
 jobs:
+  candidate:
+    if: startsWith(github.ref, 'refs/tags/') || vars.DUB_AUTO_RELEASE == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      base: ${{ steps.version.outputs.base }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=''
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+              jq -e --arg sha "$GITHUB_SHA" --arg branch "$GITHUB_REF_NAME" --arg repo "$GITHUB_REPOSITORY" '
+                any(.[]; .merged_at != null and .merge_commit_sha == $sha and
+                .base.ref == $branch and .base.repo.full_name == $repo and
+                .head.repo.full_name == $repo and any(.labels[]; .name == "security-patch"))'
+          fi
+          tag=$(python3 build/release/policy.py "$base")
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: candidate
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: [candidate, verify]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            platform: darwin/amd64
-          - os: macos-latest
-            platform: darwin/arm64
-          # Keep release binaries on the Ubuntu 24.04 library baseline.
-          - os: ubuntu-24.04
-            platform: linux/amd64
-          - os: ubuntu-24.04-arm
-            platform: linux/arm64
-
+          - {os: macos-latest, platform: darwin, arch: amd64}
+          - {os: macos-latest, platform: darwin, arch: arm64}
+          - {os: ubuntu-24.04, platform: linux, arch: amd64}
+          - {os: ubuntu-24.04-arm, platform: linux, arch: arm64}
     runs-on: ${{ matrix.os }}
-
+    env:
+      TAG: ${{ needs.candidate.outputs.tag }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-          check-latest: true
-
-      - name: Install Task
-        uses: go-task/setup-task@v2
-
-      - name: Install Linux dependencies
-        if: startsWith(matrix.platform, 'linux')
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2
+        with:
+          version: '3.44.1'
+      - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
-          pkg-config --modversion gtk4 webkitgtk-6.0
-
-      - name: Install Wails CLI
+          sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev desktop-file-utils
+      - if: runner.os == 'macOS'
         run: |
           wails_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
-          go install "github.com/wailsapp/wails/v3/cmd/wails3@${wails_version}"
-
-      - name: Build and package (Darwin)
-        if: startsWith(matrix.platform, 'darwin')
-        run: |
-          ARCH="${{ matrix.platform }}"
-          ARCH="${ARCH##*/}"
-
-          wails3 package GOOS=darwin GOARCH="$ARCH"
-          mv bin/Dub.dmg "Dub-darwin-${ARCH}.dmg"
-
-      - name: Build and package (Linux)
-        if: startsWith(matrix.platform, 'linux')
-        run: |
-          ARCH="${{ matrix.platform }}"
-          ARCH="${ARCH##*/}"
-
-          wails3 package GOOS=linux GOARCH="$ARCH"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@$wails_version"
+      - name: Build and inspect packaged binary
+        run: bash build/release/package.sh
+      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
-          name: Dub-${{ matrix.platform == 'darwin/amd64' && 'darwin-amd64' || matrix.platform == 'darwin/arm64' && 'darwin-arm64' || matrix.platform == 'linux/amd64' && 'linux-amd64' || 'linux-arm64' }}
-          path: Dub-*
+          file: bin/packaged/dub
+          syft-version: v1.44.0
+          format: spdx-json
+          output-file: dist/Dub-${{ matrix.platform }}-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - run: jq -e '.spdxVersion and (.packages | length > 1)' dist/*.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Dub-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
 
-  release:
+  provenance:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          pattern: Dub-*
           merge-multiple: true
-
-      - name: Generate SHA256SUMS.txt
-        run: |
-          shasum -a 256 Dub-*.dmg Dub-*.tar.gz > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
+          path: dist
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
-          generate_release_notes: true
-          files: |
-            *.dmg
-            *.tar.gz
-            SHA256SUMS.txt
+          subject-path: dist/*
+
+  publish:
+    needs: [candidate, provenance]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Dub-*
+          merge-multiple: true
+          path: dist
+      - name: Verify inventory and publish
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.candidate.outputs.tag }}
+          BASE: ${{ needs.candidate.outputs.base }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            for file in "Dub-darwin-$arch.dmg" "Dub-linux-$arch.tar.gz" "Dub-linux-$arch.deb" \
+                        "Dub-darwin-$arch.spdx.json" "Dub-linux-$arch.spdx.json"; do
+              test -s "$file"
+            done
+          done
+          test -s Dub-Finder.zip
+          test "$(find . -mindepth 1 | wc -l)" -eq 11
+          sha256sum Dub-* > SHA256SUMS.txt
+          if [[ -n "$BASE" ]]; then
+            test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$BASE"
+            test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+            if ! gh api "repos/$GH_REPO/git/ref/tags/$TAG" --silent 2>/dev/null; then
+              gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+            fi
+          fi
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            test "$draft" = true
+            gh release upload "$TAG" --clobber Dub-* SHA256SUMS.txt
+          else
+            gh release create "$TAG" --verify-tag --generate-notes --draft Dub-* SHA256SUMS.txt
+          fi
+          gh release download "$TAG" --dir staged
+          test "$(find staged -type f | wc -l)" -eq 12
+          (cd staged && sha256sum -c ../SHA256SUMS.txt && cmp SHA256SUMS.txt ../SHA256SUMS.txt)
+          gh release edit "$TAG" --draft=false
+          gh release download "$TAG" --dir published
+          (cd published && sha256sum -c ../SHA256SUMS.txt && cmp SHA256SUMS.txt ../SHA256SUMS.txt)

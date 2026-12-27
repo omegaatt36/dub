@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -38,6 +41,49 @@ var (
 // means.
 const dropTargetAttribute = "data-file-drop-target"
 
+var (
+	version   = "dev"
+	commit    = "unknown"
+	buildDate = "unknown"
+)
+
+type folderOpener struct {
+	mu      sync.Mutex
+	pending string
+	send    func(string)
+}
+
+func (o *folderOpener) open(path string) {
+	abs, err := filepath.Abs(path)
+	if path == "" || err != nil {
+		return
+	}
+	stat, err := os.Stat(abs)
+	if err != nil || !stat.IsDir() {
+		return
+	}
+	o.mu.Lock()
+	send := o.send
+	if send == nil {
+		o.pending = abs
+	}
+	o.mu.Unlock()
+	if send != nil {
+		send(abs)
+	}
+}
+
+func (o *folderOpener) ready(send func(string)) {
+	o.mu.Lock()
+	path := o.pending
+	o.pending = ""
+	o.send = send
+	o.mu.Unlock()
+	if path != "" {
+		send(path)
+	}
+}
+
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -57,11 +103,17 @@ func main() {
 	}
 	dub := app.NewApp(fileSystem, scanner, pattern, renamer, opts...)
 
+	folders := &folderOpener{}
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		folders.open(os.Args[1])
+	}
+	api := http.NewServeMux()
+	api.Handle("/", dub.GetHandler())
 	desktop := application.New(application.Options{
 		Name:        "Dub",
 		Description: "Batch File Renamer",
 		Assets: application.AssetOptions{
-			Handler: newAssetHandler(dub.GetHandler()),
+			Handler: newAssetHandler(api),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -77,6 +129,14 @@ func main() {
 		MinHeight:      600,
 		URL:            "/",
 		EnableFileDrop: true,
+	})
+
+	desktop.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(event *application.ApplicationEvent) {
+		folders.open(event.Context().Filename())
+	})
+	api.HandleFunc("POST /api/desktop-ready", func(w http.ResponseWriter, _ *http.Request) {
+		folders.ready(func(path string) { win.ExecJS(nativeDropScript([]string{path}, app.DropTargetScan)) })
+		w.WriteHeader(http.StatusNoContent)
 	})
 
 	// Wails supplies native paths, but the page must save its pending manual
@@ -122,6 +182,9 @@ func nativeDropScript(paths []string, target string) string {
 // longer /api/ pattern first, so the two never depend on registration order.
 func newAssetHandler(api http.Handler) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("/api/update/", app.UpdateHandler(app.BuildInfo{Version: version, Commit: commit, BuildDate: buildDate}, func(url string) error {
+		return application.Get().Browser.OpenURL(url)
+	}))
 	mux.Handle("/api/", api)
 	mux.Handle("/", application.BundledAssetFileServer(assets))
 	return mux

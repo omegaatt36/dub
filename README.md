@@ -11,16 +11,34 @@ Rename many files at once with templates, regular expressions, or your own list.
 
 ## Install
 
-Download the latest release for macOS (`.dmg`) or Linux (`.tar.gz`) from [Releases](https://github.com/raiven_kao/dub/releases).
+Download the package for your system from [Releases](https://github.com/omegaatt36/dub/releases).
+Check the tag and architecture. Older releases may lack some files described below.
 
-Dub is unsigned, so macOS quarantines it on first launch. Remove the flag:
+### macOS
 
-```sh
-xattr -rd com.apple.quarantine /Applications/Dub.app
-open /Applications/Dub.app
-```
+Open the DMG and move Dub to Applications. Dub uses an ad-hoc signature.
+Apple has not notarized this build. Check the release provenance before you approve it in Privacy & Security.
 
-Or click "Cancel" on the warning, then System Settings → Privacy & Security → "Open Anyway".
+For the optional Finder Quick Action, extract `Dub-Finder.zip`.
+Run `sh install.sh` in the extracted folder. Select one folder in Finder and choose **Open in Dub**.
+Run `sh uninstall.sh` in the same folder to remove the action.
+
+### Linux
+
+On Ubuntu 24.04, install the matching package with `sudo apt install ./Dub-linux-amd64.deb`.
+For ARM64, change `amd64` to `arm64`. Run `sudo apt remove dub` to remove the package.
+
+For a per-user installation, extract the tarball into a new folder.
+Install GTK 4 and WebKitGTK 6.0. Run `sh install.sh` in the extracted folder.
+Run `sh uninstall.sh` there to remove the desktop entry and application.
+You can also start Dub with a directory argument, for example `./dub ~/Pictures`.
+
+### Updates
+
+Open **About** to see the version and commit. Select **Check for updates** to contact GitHub.
+Startup checks are off by default. You can enable them or skip a specific release.
+Dub sends no filenames to GitHub. **Open release** opens the official release page in your browser.
+Finish pending recovery before you replace Dub. Close the app before installation.
 
 ## Quick Start
 
@@ -39,6 +57,8 @@ On Linux, the filesystem must provide an entry birth time through `statx`. Dub r
 
 Dub uses native directory capabilities for case-sensitivity checks. If a capability is unknown, Dub uses conservative case-insensitive comparison.
 Canonically equivalent Unicode spellings count as conflicts, even on case-sensitive filesystems. These rules can reject names that the filesystem permits separately.
+
+Dub rejects a source with another hard link in the same directory. Recovery needs a unique location for each source.
 
 Before a batch starts, Dub writes a recovery journal in the target directory. If the process stops during a rename, the journal remains.
 
@@ -116,13 +136,18 @@ task test     # Go race tests and frontend regression tests
 task check    # go vet, golangci-lint, govulncheck
 ```
 
-You need [Go](https://go.dev/dl/) 1.27.5+, [Task](https://taskfile.dev/), the [Wails v3](https://v3.wails.io/getting-started/installation/) CLI (`wails3`), and the Tailwind CSS standalone CLI at `./tailwindcss` in the repository root. Templ, golangci-lint, and govulncheck come from `go.mod`.
+You need [Go](https://go.dev/dl/) 1.27.5+, [Task](https://taskfile.dev/), the [Wails v3](https://v3.wails.io/getting-started/installation/) CLI (`wails3`), and `curl`. Task downloads the Tailwind CLI and verifies its SHA-256 digest. Templ, golangci-lint, and govulncheck come from `go.mod`.
 
 `go build ./...` and `go test ./...` also work on a fresh clone, since the generated CSS and vendored htmx are committed. There is no `wails3 dev`: dub has no bundler to proxy to, so `task dev` runs the watchers and the app directly. Wails build settings live in `build/config.yml`; run `wails3 task common:update:build-assets` after changing the app metadata.
 
 Real-browser smoke tests use the application handlers, the committed frontend assets, and temporary files.
 See [the browser test guide](web/tests/browser/README.md) for commands and the separate native WebView checklist.
 Browser tests do not verify the native directory picker, native file-drop delivery, or platform IME behavior.
+
+## Maintenance
+
+See [release operations](docs/releases.md) for security updates, build metadata, and verification.
+See [filesystem tests](tests/scale/README.md) for mounted volumes and large directories.
 
 ## License
 
