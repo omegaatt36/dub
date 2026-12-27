@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Dub
+Comment=Batch rename files in a folder
+Exec=dub %f
+Icon=dub
+Terminal=false
+Categories=Utility;FileTools;
+MimeType=inode/directory;

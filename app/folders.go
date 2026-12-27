@@ -98,6 +98,10 @@ func (a *App) handleScanCancel(w http.ResponseWriter, r *http.Request) {
 // handleScanCancelFast clears PendingDir without queuing behind a slow scan.
 func (a *App) handleScanCancelFast(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
+	if a.scanCanceled != nil {
+		close(a.scanCanceled)
+		a.scanCanceled = nil
+	}
 	a.state.PendingDir = ""
 	a.mu.Unlock()
 	work := a.snapshot()
@@ -144,7 +148,7 @@ func (a *App) hasTypedNames() bool {
 // typed is left to lose: names deleted or replaced by a rule since the question
 // was asked make it moot.
 func (a *App) pendingDir() string {
-	if a.hasTypedNames() {
+	if !a.pendingCanceled() && a.hasTypedNames() {
 		return a.state.PendingDir
 	}
 	return ""
@@ -296,4 +300,13 @@ func breadcrumbs(dir, home string) []template.Crumb {
 		crumbs = append(crumbs, template.Crumb{Name: seg, Path: current})
 	}
 	return crumbs
+}
+
+func (a *App) pendingCanceled() bool {
+	select {
+	case <-a.scanCanceled:
+		return a.state.PendingDir == a.pendingAtStart
+	default:
+		return false
+	}
 }

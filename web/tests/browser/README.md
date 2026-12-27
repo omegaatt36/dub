@@ -42,6 +42,7 @@ CI uploads failure traces and host logs in the `browser-results` artifact.
 
 ## Coverage
 
+- The About dialog displays mock release notes as text and remembers a skipped version.
 - An immediate sort preserves typed names by file identity.
 - An immediate untick preserves the pending edit for the remaining row.
 - A folder change flushes pending autosave before the discard decision.

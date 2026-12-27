@@ -3,6 +3,7 @@
 package fs
 
 import (
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
@@ -15,9 +16,10 @@ import (
 )
 
 type renameDirectory struct {
-	file          *os.File
-	journalID     string
-	journalOpened func() // Session-local test seam after open, before stat.
+	file            *os.File
+	journalID       string
+	journalOpened   func()
+	journalPrepared func(string)
 }
 
 const journalName = ".dub-rename-journal"
@@ -98,22 +100,43 @@ func (d *renameDirectory) ReadJournal() ([]byte, error) {
 }
 
 func (d *renameDirectory) CreateJournal(data []byte) error {
-	fd, err := unix.Openat(int(d.file.Fd()), journalName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	dirFD := int(d.file.Fd())
+	temp := ".dub-rename-pending-" + rand.Text()
+	fd, err := unix.Openat(dirFD, temp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return err
 	}
-	f := os.NewFile(uintptr(fd), journalName)
+	f := os.NewFile(uintptr(fd), temp)
 	defer f.Close()
-	if err := d.bindJournal(fd); err != nil {
+	id, err := fileIdentity(fd)
+	if err != nil {
 		return err
 	}
+	published := false
+	defer func() {
+		if !published {
+			if current, err := d.EntryIdentity(temp); err == nil && current == id {
+				_ = unix.Unlinkat(dirFD, temp, 0)
+			}
+		}
+	}()
 	if _, err := f.Write(data); err != nil {
 		return err
 	}
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	if err := d.verifyJournal(); err != nil {
+	if d.journalPrepared != nil {
+		d.journalPrepared(temp)
+	}
+	if current, err := d.EntryIdentity(temp); err != nil || current != id {
+		return fmt.Errorf("temporary rename journal was replaced or removed")
+	}
+	if err := renameExclusive(dirFD, temp, dirFD, journalName); err != nil {
+		return err
+	}
+	published = true
+	if err := d.bindJournal(fd); err != nil {
 		return err
 	}
 	return d.file.Sync()
@@ -156,7 +179,10 @@ func (d *renameDirectory) RemoveJournal() error {
 	if err := unix.Unlinkat(int(d.file.Fd()), journalName, 0); err != nil {
 		return err
 	}
-	return d.file.Sync()
+	if err := d.file.Sync(); err != nil {
+		return fmt.Errorf("%w: %w", port.ErrJournalRemovalSync, err)
+	}
+	return nil
 }
 
 // CaseSensitive queries native capabilities without writing probe entries.

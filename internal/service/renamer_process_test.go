@@ -24,7 +24,7 @@ import (
 func TestRecoveryAfterProcessKill(t *testing.T) {
 	executable, err := os.Executable()
 	require.NoError(t, err)
-	for stop := 1; stop <= 5; stop++ {
+	for stop := 0; stop <= 10; stop++ {
 		t.Run(strconv.Itoa(stop), func(t *testing.T) {
 			dir := canonicalTempDir(t)
 			for _, name := range []string{"a", "b"} {
@@ -77,6 +77,12 @@ func TestRenameCrashHelper(t *testing.T) {
 	stop, err := strconv.Atoi(os.Getenv("DUB_RENAME_CRASH_STOP"))
 	require.NoError(t, err)
 	previews := safetyPreviews(t, dir, []string{"a", "b"}, []string{"b", "a"})
+	if stop > 5 {
+		// Leave a completed swap with its journal, then interrupt recovery.
+		require.Panics(t, func() { NewRenamerService(&crashFS{stop: 5}).ExecuteRename(previews) })
+		result := NewRenamerService(&pausedRenameFS{stop: stop - 5}).RecoverRename(dir)
+		t.Fatalf("recovery completed before interruption: %+v", result)
+	}
 	result := NewRenamerService(&pausedRenameFS{stop: stop}).ExecuteRename(previews)
 	t.Fatalf("helper completed instead of reaching interruption boundary: %+v", result)
 }
@@ -104,6 +110,14 @@ func pauseForProcessKill() {
 	_, _ = fmt.Fprintln(os.Stdout, "DUB_RENAME_BOUNDARY")
 	// The parent keeps this pipe open until it kills the helper.
 	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+func (d *pausedRenameDirectory) CreateJournal(data []byte) error {
+	err := d.RenameDirectory.CreateJournal(data)
+	if err == nil && d.stop == 0 {
+		pauseForProcessKill()
+	}
+	return err
 }
 
 func (d *pausedRenameDirectory) Rename(from, to string) error {

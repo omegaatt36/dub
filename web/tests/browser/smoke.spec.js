@@ -134,3 +134,26 @@ smoke('preview and confirm do not touch disk; execute and undo preserve contents
   expect(await readFile(path.join(dir, 'alpha.txt'), 'utf8')).toBe('alpha contents\n');
   expect(await readFile(path.join(dir, 'beta.txt'), 'utf8')).toBe('beta contents\n');
 });
+
+smoke('About checks updates only on request and displays release notes as text', async ({ page, fixture }) => {
+  let checks = 0;
+  await page.route('**/api/update/about', route => route.fulfill({
+    json: { version: '0.7.0', commit: '1234567', buildDate: '2026-01-01' },
+  }));
+  await page.route('**/api/update/check', route => {
+    checks++;
+    return route.fulfill({ json: { tag: 'v0.7.1', notes: '<b>Patch</b>', newer: true, comparable: true } });
+  });
+  await page.getByRole('button', { name: 'About', exact: true }).click();
+  await expect(page.locator('#build-info')).toContainText('0.7.0');
+  await expect(page.locator('#update-startup')).not.toBeChecked();
+  expect(checks).toBe(0);
+  await page.locator('#update-check').click();
+  await expect(page.locator('#update-notes')).toHaveText('<b>Patch</b>');
+  await page.locator('#update-skip').click();
+  await expect(page.locator('#update-status')).toContainText('Skipped v0.7.1');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#about')).not.toBeVisible();
+  expect(checks).toBe(1);
+  expect(fixture.errors).toEqual([]);
+});

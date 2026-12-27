@@ -259,3 +259,21 @@ func TestAssetServerServesWailsRuntime(t *testing.T) {
 		t.Error("GET /wails/runtime.js served an empty body")
 	}
 }
+
+func TestFolderOpenerWaitsForPageAndHandlesFinder(t *testing.T) {
+	var folders folderOpener
+	var opened []string
+	dir := t.TempDir()
+	folders.open(dir)
+	folders.open("main.go")
+	folders.open("")
+	folders.open(dir + "/missing")
+	send := func(path string) { opened = append(opened, path) }
+	folders.ready(send)
+	folders.ready(send)
+	second := t.TempDir()
+	folders.open(second)
+	if len(opened) != 2 || opened[0] != dir || opened[1] != second {
+		t.Fatalf("opened %q", opened)
+	}
+}

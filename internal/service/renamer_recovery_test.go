@@ -71,7 +71,7 @@ func TestReplacementDuringStagingIsRestored(t *testing.T) {
 // Panic simulates process interruption: execution unwinds without rollback, then
 // a new service/session recovers solely from the persisted intent and entries.
 func TestRecoveryAfterEachRenameBoundary(t *testing.T) {
-	for stop := 1; stop <= 5; stop++ {
+	for stop := 0; stop <= 5; stop++ {
 		t.Run(fmt.Sprint(stop), func(t *testing.T) {
 			dir := canonicalTempDir(t)
 			for _, name := range []string{"a", "b"} {
@@ -117,6 +117,14 @@ type crashDirectory struct {
 	port.RenameDirectory
 	calls int
 	stop  int
+}
+
+func (d *crashDirectory) CreateJournal(data []byte) error {
+	err := d.RenameDirectory.CreateJournal(data)
+	if err == nil && d.stop == 0 {
+		panic("process interrupted after publication")
+	}
+	return err
 }
 
 func (d *crashDirectory) Rename(a, b string) error {
@@ -292,4 +300,35 @@ func TestSymlinkJournalNeverFollowed(t *testing.T) {
 	data, err := os.ReadFile(outside)
 	require.NoError(t, err)
 	require.Equal(t, "outside", string(data))
+}
+
+func TestExecuteRejectsUnselectedHardlinkBeforeStaging(t *testing.T) {
+	dir := canonicalTempDir(t)
+	source := filepath.Join(dir, "a")
+	require.NoError(t, os.WriteFile(source, []byte("original"), 0o600))
+	p := safetyPreviews(t, dir, []string{"a"}, []string{"b"})
+	alias := filepath.Join(dir, ".other")
+	require.NoError(t, os.Link(source, alias))
+	result := NewRenamerService(&crashFS{stop: 1}).ExecuteRename(p)
+	require.False(t, result.Success)
+	require.Contains(t, result.Message, "hard link")
+	require.FileExists(t, source)
+	require.FileExists(t, alias)
+	require.NoFileExists(t, filepath.Join(dir, ".dub-rename-journal"))
+	require.NoError(t, os.Remove(alias))
+	require.True(t, NewRenamerService(&osfs.OSFileSystem{}).ExecuteRename(p).Success)
+}
+
+func TestInterruptedPublicationLeavesNoPendingJournal(t *testing.T) {
+	dir := canonicalTempDir(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a"), nil, 0o600))
+	orphan := filepath.Join(dir, ".dub-rename-pending-interrupted")
+	require.NoError(t, os.WriteFile(orphan, []byte("{"), 0o600))
+	svc := NewRenamerService(&osfs.OSFileSystem{})
+	pending, err := svc.RecoveryPending(dir)
+	require.NoError(t, err)
+	require.False(t, pending)
+	p := safetyPreviews(t, dir, []string{"a"}, []string{"b"})
+	require.True(t, svc.ExecuteRename(p).Success)
+	require.FileExists(t, orphan)
 }

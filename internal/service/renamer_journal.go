@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -29,6 +30,8 @@ type journalEntry struct {
 	Temp     string
 	SourceID string
 }
+
+const syncWarning = ". Warning: Directory sync failed after journal removal. A power loss could undo these changes."
 
 type renameMove struct{ from, to, identity string }
 
@@ -63,7 +66,9 @@ func executeJournal(d port.RenameDirectory, directoryID string, previews []domai
 			}
 		}
 		if len(result.RollbackErrors) == 0 {
-			if err := d.RemoveJournal(); err != nil {
+			if err := d.RemoveJournal(); errors.Is(err, port.ErrJournalRemovalSync) {
+				result.Message += syncWarning
+			} else if err != nil {
 				result.RollbackErrors = append(result.RollbackErrors, err.Error())
 			}
 		}
@@ -100,10 +105,13 @@ func executeJournal(d port.RenameDirectory, directoryID string, previews []domai
 			return rollback(err)
 		}
 	}
-	if err := d.RemoveJournal(); err != nil {
+	result := domain.RenameResult{Success: true, RenamedCount: len(j.Entries), Message: fmt.Sprintf("Successfully renamed %d files", len(j.Entries))}
+	if err := d.RemoveJournal(); errors.Is(err, port.ErrJournalRemovalSync) {
+		result.Message += syncWarning
+	} else if err != nil {
 		return renameFailure(fmt.Errorf("renames completed but journal cleanup failed: %w", err))
 	}
-	return domain.RenameResult{Success: true, RenamedCount: len(j.Entries), Message: fmt.Sprintf("Successfully renamed %d files", len(j.Entries))}
+	return result
 }
 
 func checkedMove(d port.RenameDirectory, from, to, id string) error {
@@ -201,7 +209,9 @@ func (s *RenamerService) RecoverRename(directory string) domain.RenameResult {
 	if err != nil {
 		return renameFailure(err)
 	}
-	if err := restoreJournal(d, j); err != nil {
+	if err := restoreJournal(d, j); errors.Is(err, port.ErrJournalRemovalSync) {
+		return domain.RenameResult{Success: true, RolledBack: true, Message: "Interrupted rename restored" + syncWarning}
+	} else if err != nil {
 		result := renameFailure(err)
 		result.RollbackErrors = []string{err.Error()}
 		return result

@@ -182,7 +182,18 @@ func (s *RenamerService) ExecuteRename(previews []domain.RenamePreview) domain.R
 	if err != nil {
 		return renameFailure(err)
 	}
+	seen := make(map[string]bool, len(ids))
 	for _, e := range entries {
+		entryID, err := d.EntryIdentity(e.Name())
+		if err != nil {
+			return renameFailure(err)
+		}
+		if ids[entryID] {
+			if seen[entryID] {
+				return renameFailure(fmt.Errorf("multiple hard links in this directory prevent safe recovery for %q", e.Name()))
+			}
+			seen[entryID] = true
+		}
 		key := nameKey(e.Name(), sensitive)
 		if targets[key] && !sources[key] {
 			return renameFailure(fmt.Errorf("target already exists: %q", e.Name()))

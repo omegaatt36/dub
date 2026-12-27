@@ -42,3 +42,53 @@ func TestJournalIdentityBoundToOpenedFile(t *testing.T) {
 		})
 	}
 }
+
+func TestJournalPublication(t *testing.T) {
+	for _, scenario := range []string{"publish", "collision", "replaced temp"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			session, err := (&OSFileSystem{}).OpenRenameDirectory(dir)
+			require.NoError(t, err)
+			defer session.Close()
+			d := session.(*renameDirectory)
+			path := filepath.Join(dir, journalName)
+			var temp string
+			d.journalPrepared = func(name string) {
+				temp = filepath.Join(dir, name)
+				require.NoFileExists(t, path)
+				data, err := os.ReadFile(temp)
+				require.NoError(t, err)
+				require.Equal(t, "intent", string(data))
+				switch scenario {
+				case "collision":
+					require.NoError(t, os.WriteFile(path, []byte("outside"), 0o600))
+				case "replaced temp":
+					require.NoError(t, os.Rename(temp, filepath.Join(dir, "saved")))
+					require.NoError(t, os.WriteFile(temp, []byte("outside"), 0o600))
+				}
+			}
+			err = d.CreateJournal([]byte("intent"))
+			require.NotEmpty(t, temp)
+			switch scenario {
+			case "publish":
+				require.NoError(t, err)
+				require.NoFileExists(t, temp)
+				data, err := d.ReadJournal()
+				require.NoError(t, err)
+				require.Equal(t, "intent", string(data))
+			case "collision":
+				require.Error(t, err)
+				require.NoFileExists(t, temp)
+				data, err := os.ReadFile(path)
+				require.NoError(t, err)
+				require.Equal(t, "outside", string(data))
+			case "replaced temp":
+				require.Error(t, err)
+				require.NoFileExists(t, path)
+				data, err := os.ReadFile(temp)
+				require.NoError(t, err)
+				require.Equal(t, "outside", string(data))
+			}
+		})
+	}
+}

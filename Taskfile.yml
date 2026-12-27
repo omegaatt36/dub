@@ -2,6 +2,9 @@ version: '3'
 
 vars:
   APP_NAME: dub
+  VERSION: '{{.DUB_VERSION | default "0.0.0"}}'
+  COMMIT: '{{.DUB_COMMIT | default "unknown"}}'
+  BUILD_DATE: '{{.DUB_BUILD_DATE | default "unknown"}}'
   BIN_DIR: bin
   MACOS_MIN_VERSION: "13.0"
   GOOS: '{{.GOOS | default OS}}'

@@ -291,4 +291,27 @@ func TestScanCancelDoesNotWaitForSlowOperation(t *testing.T) {
 
 	close(release)
 	awaitResponse(t, toggleDone)
+	assert.Empty(t, a.snapshot().state.PendingDir)
+}
+
+func TestRefreshDoesNotRenderCanceledPrompt(t *testing.T) {
+	a := newTestApp()
+	a.state.SelectedDirectory = "/old"
+	a.state.PendingDir = "/pending"
+	a.state.NamesTyped = true
+	a.state.NewNames = []string{"draft"}
+	started, release := make(chan struct{}), make(chan struct{})
+	a.scanner = &blockingScanner{Scanner: a.scanner, scan: func(string) ([]domain.FileItem, error) {
+		close(started)
+		<-release
+		return nil, nil
+	}}
+	h := a.GetHandler()
+	require.Contains(t, renderGet(t, a, "/api/main"), "data-discard-cancel")
+	refresh := requestAsync(h, "POST", "/api/refresh", nil)
+	<-started
+	awaitResponse(t, requestAsync(h, "POST", "/api/scan/cancel", nil))
+	close(release)
+	assert.NotContains(t, awaitResponse(t, refresh).Body.String(), "data-discard-cancel")
+	assert.Empty(t, a.snapshot().state.PendingDir)
 }

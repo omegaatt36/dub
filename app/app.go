@@ -50,16 +50,18 @@ const (
 type App struct {
 	// operations orders HTTP mutations and native drops. mu protects only the
 	// published snapshot; filesystem work and rendering use a private copy.
-	operations    sync.Mutex
-	mu            sync.Mutex
-	fs            port.FileSystem
-	scanner       port.Scanner
-	pattern       port.PatternFilter
-	renamer       port.Renamer
-	state         *AppState
-	pickDirectory func() (string, error)
-	home          string
-	logger        *slog.Logger
+	operations     sync.Mutex
+	scanCanceled   chan struct{}
+	pendingAtStart string
+	mu             sync.Mutex
+	fs             port.FileSystem
+	scanner        port.Scanner
+	pattern        port.PatternFilter
+	renamer        port.Renamer
+	state          *AppState
+	pickDirectory  func() (string, error)
+	home           string
+	logger         *slog.Logger
 	// folderCache holds the folder tree's directory listings. See listFolders.
 	folderCache map[string]folderListing
 	// readOnly snapshots never discover folders while rendering a GET.
