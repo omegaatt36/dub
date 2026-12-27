@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/a-h/templ v0.3.1118
 	github.com/stretchr/testify v1.12.1
-	github.com/wailsapp/wails/v3 v3.1.0
+	github.com/wailsapp/wails/v3 v3.2.0
 	go.uber.org/mock v0.6.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
