@@ -116,7 +116,7 @@ task test     # Go race tests and frontend regression tests
 task check    # go vet, golangci-lint, govulncheck
 ```
 
-You need [Go](https://go.dev/dl/) 1.27+, [Task](https://taskfile.dev/), the [Wails v3](https://v3.wails.io/getting-started/installation/) CLI (`wails3`), and the Tailwind CSS standalone CLI at `./tailwindcss` in the repository root. Templ, golangci-lint, and govulncheck come from `go.mod`.
+You need [Go](https://go.dev/dl/) 1.27.5+, [Task](https://taskfile.dev/), the [Wails v3](https://v3.wails.io/getting-started/installation/) CLI (`wails3`), and the Tailwind CSS standalone CLI at `./tailwindcss` in the repository root. Templ, golangci-lint, and govulncheck come from `go.mod`.
 
 `go build ./...` and `go test ./...` also work on a fresh clone, since the generated CSS and vendored htmx are committed. There is no `wails3 dev`: dub has no bundler to proxy to, so `task dev` runs the watchers and the app directly. Wails build settings live in `build/config.yml`; run `wails3 task common:update:build-assets` after changing the app metadata.
 
