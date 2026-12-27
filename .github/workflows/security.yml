@@ -28,7 +28,7 @@ jobs:
           echo "base=release/${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.stable.outputs.sha }}
           persist-credentials: false
@@ -95,7 +95,7 @@ jobs:
       BASE: ${{ needs.stable.outputs.base }}
       REV: ${{ needs.stable.outputs.sha }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.stable.outputs.sha }}
           persist-credentials: false
