@@ -1,6 +1,6 @@
 module github.com/omegaatt36/dub
 
-go 1.27
+go 1.27.5
 
 require (
 	github.com/a-h/templ v0.3.1118
